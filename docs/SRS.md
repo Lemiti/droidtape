@@ -214,6 +214,7 @@ All users are assumed to be comfortable with a command line.
 | FR-DEV-007 | S | Actions shall be targetable by screen coordinates and by reference to an element from the current UI hierarchy. |
 | FR-DEV-008 | S | The user shall be able to configure a **safety policy** that allows or blocks specific actions and applications (e.g., block uninstalling apps, factory reset, or specified apps). Blocked requests shall be refused with a clear result and recorded. |
 | FR-DEV-009 | C | The system may support operating multiple devices concurrently. |
+| FR-DEV-010 | S | After an action, the system should wait, within a bounded time, for the screen to stop changing, and shall report and record whether it changed. |
 
 ### 4.2 Agent Integration (AGI)
 
@@ -334,7 +335,7 @@ All measurements are on the reference environment (Section 2.4) unless stated.
 
 | ID | Pri | Requirement |
 |---|---|---|
-| NFR-PERF-001 | M | The system shall add no more than 250 ms median latency to any observation or action, beyond the time taken by the device itself. |
+| NFR-PERF-001 | M | The system shall add no more than 250 ms median latency to any observation or action, beyond the time taken by the device itself. The deliberate wait in FR-DEV-010 is excluded. |
 | NFR-PERF-002 | M | Listing 1,000 recorded runs shall complete in under 2 seconds. |
 | NFR-PERF-003 | M | Opening a 500-step run in the viewer shall display the first step in under 3 seconds. |
 | NFR-PERF-004 | M | Commands that do not need a device shall start and respond within 1 second for simple operations. |
@@ -460,7 +461,7 @@ Work on v0.2 should start only after v0.1 has been tried with at least one real 
 
 | Category | Must | Should | Could |
 |---|---|---|---|
-| Device access (DEV) | 6 | 2 | 1 |
+| Device access (DEV) | 6 | 3 | 1 |
 | Agent integration (AGI) | 3 | 2 | 0 |
 | Recording (REC) | 8 | 2 | 0 |
 | Run management (RUN) | 3 | 3 | 0 |
@@ -480,4 +481,4 @@ Work on v0.2 should start only after v0.1 has been tried with at least one real 
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-11-06 | Initial draft. |
-| 0.2 | 2026-12-24 | Deferred Action Replay and Fork to C. Added step boundaries (FR-REC-010), action equivalence (FR-RPL-011), assumptions A-6 and A-7, and delivery order (8.1). Proposed minimum Android version changed from API 29 to 28. |
+| 0.2 | 2026-12-24 | Deferred Action Replay and Fork to C. Added screen settling (FR-DEV-010), step boundaries (FR-REC-010), action equivalence (FR-RPL-011), assumptions A-6 and A-7, and delivery order (8.1). Proposed minimum Android version changed from API 29 to 28. |

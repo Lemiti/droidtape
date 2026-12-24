@@ -12,13 +12,14 @@ from mcp.server.mcpserver.exceptions import ToolError
 from . import __version__
 from .device import Device, DeviceDisconnected, DeviceError, Element, parse_elements
 from .recording import Recorder
+from .settle import SettlePolicy, fingerprint, wait_until_settled
 
 INSTRUCTIONS = """\
 Controls one Android device and records everything you do on it.
 Call start_run with the task first, then repeat: observe, act. Call end_run when finished.
 Element refs like [7] come from the latest observe and expire after any action.
-Actions return once sent, before the screen has settled. If observe still shows the old screen,
-wait briefly and observe again before repeating the action.
+After each action, droidtape waits briefly for the screen to settle and says whether it changed.
+Slow content may still be loading, so wait and observe again if something is missing.
 """
 MAX_WAIT = 30.0
 
@@ -26,7 +27,14 @@ MAX_WAIT = 30.0
 class Session:
     """One agent connection: a device, opened on first use, and the current run."""
 
-    def __init__(self, open_device: Callable[[], Device], runs_dir: Path, save_screenshots: bool):
+    def __init__(
+        self,
+        open_device: Callable[[], Device],
+        runs_dir: Path,
+        save_screenshots: bool,
+        settle: SettlePolicy | None = None,
+    ):
+        self._settle = settle or SettlePolicy()
         self._open_device = open_device
         self._runs_dir = runs_dir
         self._save_screenshots = save_screenshots
@@ -85,6 +93,15 @@ class Session:
             run, device = self._current_run(), self._connect()
             return self._perform(run, device, name, params, do)
 
+    def wait(self, seconds: float) -> str:
+        with self._lock:
+            run = self._current_run()
+            self._elements = None
+            started = time.time()
+            time.sleep(seconds)
+            run.action(started=started, name="wait", params={"seconds": seconds})
+            return f"Waited {seconds:g} s."
+
     def act_at(self, name: str, element: int | None, x: int | None, y: int | None) -> str:
         """Tap or long-press an element or a point."""
         with self._lock:
@@ -112,15 +129,22 @@ class Session:
             )
 
     def _perform(self, run, device, name, params, do) -> str:
-        started = time.time()
         self._elements = None  # even a failed action may have changed the screen
+        started = time.time()
         try:
+            before = fingerprint(device.ui_tree())
+            started = time.time()
             do(device)
         except DeviceError as e:
             run.action(started=started, name=name, params=params, error=str(e))
             self._fail(e)
         run.action(started=started, name=name, params=params)
-        return f"{name} succeeded"
+        try:
+            settled = wait_until_settled(device.ui_tree, before, self._settle)
+        except DeviceError as e:
+            self._fail(e)
+        run.settled(vars(settled))
+        return f"{name} succeeded. {settled.describe()}"
 
     def _connect(self) -> Device:
         if self._device is None:
@@ -221,6 +245,6 @@ def build_server(session: Session) -> MCPServer:
         """Pause for a fixed time, up to 30 seconds. Does not check whether the screen changed."""
         if not 0 <= seconds <= MAX_WAIT:
             raise ToolError(f"seconds must be between 0 and {MAX_WAIT:.0f}.")
-        return session.act("wait", {"seconds": seconds}, lambda d: time.sleep(seconds))
+        return session.wait(seconds)
 
     return server

@@ -12,12 +12,16 @@ from droidtape.cli import main
 from droidtape.device import DeviceError, parse_elements
 from droidtape.recording import list_runs, load_run
 from droidtape.server import Session, build_server
+from droidtape.settle import SettlePolicy, fingerprint, wait_until_settled
+
+FAST = SettlePolicy(reaction=0, limit=0, interval=0)
 
 
 def drive(tmp_path, calls, device=None, close=True, **options):
     """Make tool calls as an MCP client; return the results and the recorded runs."""
     device = device or SimulatedDevice()
-    session = Session(lambda: device, tmp_path / "runs", options.get("save_screenshots", True))
+    save = options.get("save_screenshots", True)
+    session = Session(lambda: device, tmp_path / "runs", save, FAST)
 
     async def go():
         results = []
@@ -125,6 +129,86 @@ def test_no_device_is_a_clear_tool_error(tmp_path):
 
     result = asyncio.run(go())
     assert result.is_error and "No Android device found" in result.content[0].text
+
+
+def settle_over(readings, before="A"):
+    """Settle on a fake clock where each reading takes 0.2 s; the last reading repeats."""
+    now = [0.0]
+    tree = '<h><node text="{}"/></h>'.format
+
+    def read():
+        now[0] += 0.2
+        text = readings.pop(0) if len(readings) > 1 else readings[0]
+        return text and tree(text)
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    return wait_until_settled(
+        read, fingerprint(tree(before)), SettlePolicy(), clock=lambda: now[0], sleep=sleep
+    )
+
+
+def test_settle_waits_for_a_late_change_to_finish():
+    readings = ["A", "A", "B", "C", "C", "D"]
+    result = settle_over(readings)
+    assert (result.changed, result.stable, readings) == (True, True, ["D"])
+
+
+def test_settle_reports_no_change_endless_change_and_no_tree():
+    unchanged = settle_over(["A"])
+    assert unchanged.changed is False and 1.0 <= unchanged.duration < 1.5
+    endless = settle_over([str(n) for n in range(100)])
+    assert endless.changed and not endless.stable and endless.duration < 4.5
+    assert settle_over([None]).changed is None
+
+
+def test_settle_ignores_a_flicker():
+    result = settle_over(["", "A"])
+    assert result.changed is None  # an unreadable tree is not a flicker
+    result = settle_over(["B", "A"])
+    assert result.changed is False and result.stable
+
+
+def test_settle_doubts_a_screen_of_only_system_ui():
+    app = '<h><node text="x"/></h>'
+    shade = '<h><node text="{}" package="com.android.systemui"/></h>'
+    now = [0.0]
+
+    def settle(before, readings):
+        now[0] = 0.0
+
+        def read():
+            now[0] += 0.2
+            return readings.pop(0) if len(readings) > 1 else readings[0]
+
+        return wait_until_settled(
+            read, fingerprint(before), SettlePolicy(), lambda: now[0], lambda s: None
+        )
+
+    assert settle(app, [shade] * 4 + [app]).changed is False
+    opened = settle(app, [shade])
+    assert opened.changed and opened.stable and opened.duration >= 2
+    assert settle(shade.format("a"), [shade.format("b")]).changed
+
+
+def test_settle_ignores_the_status_bar():
+    tree = '<h><node text="{}" package="com.android.systemui"/><node text="x"/></h>'
+    assert fingerprint(tree.format("10:00")) == fingerprint(tree.format("10:01"))
+
+
+def test_action_reports_and_records_the_screen_change(tmp_path):
+    class Reacting(SimulatedDevice):
+        def tap(self, x, y):
+            super().tap(x, y)
+            self.tree = self.tree.replace("Save", "Saved")
+
+    results, [run] = drive(
+        tmp_path, [("tap", {"x": 1, "y": 1}), ("press_key", {"key": "back"})], Reacting()
+    )
+    assert "The screen changed" in results[0].content[0].text
+    assert "No lasting change" in results[1].content[0].text
+    assert [s["settled"]["changed"] for s in run["steps"]] == [True, False]
 
 
 def test_parse_elements_skips_noise_and_reports_state():

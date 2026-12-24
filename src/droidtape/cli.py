@@ -94,7 +94,9 @@ def _show(args) -> None:
         seen = step["observations"][-1] if step["observations"] else None
         app = seen["screen"]["app"] if seen else "not observed"
         degraded = " [no UI tree]" if seen and seen["degraded"] else ""
-        print(f"{number:3}  {app}{degraded}\n     {_describe_action(step['action'])}")
+        no_change = step["settled"] and step["settled"]["changed"] is False
+        note = "  (no lasting change)" if no_change else ""
+        print(f"{number:3}  {app}{degraded}\n     {_describe_action(step['action'])}{note}")
         if seen and seen["screenshot"]:
             print(f"     {path / seen['screenshot']}")
 

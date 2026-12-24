@@ -84,6 +84,10 @@ class Recorder:
             error=error,
         )
 
+    def settled(self, result: dict) -> None:
+        """Record how the screen reacted to the action just recorded."""
+        self._write("settled", **result)
+
     def end(self, status: str, *, outcome: str | None = None, reason: str | None = None) -> None:
         if not self.ended:
             self._write("run_ended", status=status, outcome=outcome, reason=reason)
@@ -123,10 +127,12 @@ def load_run(path: Path) -> dict:
         if event["type"] == "observation":
             observations.append(event)
         elif event["type"] == "action":
-            steps.append({"observations": observations, "action": event})
+            steps.append({"observations": observations, "action": event, "settled": None})
             observations = []
+        elif event["type"] == "settled":
+            steps[-1]["settled"] = {k: event[k] for k in ("changed", "stable", "duration")}
     if observations:
-        steps.append({"observations": observations, "action": None})
+        steps.append({"observations": observations, "action": None, "settled": None})
     return {
         **{k: v for k, v in start.items() if k not in ("type", "time")},
         "status": last["status"] if ended else "incomplete",
