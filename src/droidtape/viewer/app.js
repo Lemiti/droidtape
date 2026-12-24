@@ -153,6 +153,9 @@ function facts(step, seen) {
   }
   if (seen) {
     add("App", seen.screen.app || "Unknown");
+    if (seen.screenshot_shown !== undefined) {
+      add("Agent was given", seen.screenshot_shown ? "Elements and screenshot" : "Elements only");
+    }
     add("Looking took", seconds(seen.duration));
     if (step.observations.length > 1) add("Looks", `${step.observations.length}, showing the last`);
   }

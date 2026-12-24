@@ -29,6 +29,7 @@ class Recorder:
         implicit: bool = False,
         metadata: dict | None = None,
         save_screenshots: bool = True,
+        status_bar_hidden: bool = True,
     ):
         self.run_id = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}"
         self.path = Path(runs_dir) / self.run_id
@@ -53,6 +54,7 @@ class Recorder:
             metadata=metadata or {},
             device=device,
             screenshots_saved=save_screenshots,
+            status_bar_hidden=status_bar_hidden,
         )
 
     def observation(
@@ -62,7 +64,9 @@ class Recorder:
         screen: dict,
         screenshot: bytes | None,
         tree: str | None,
+        screenshot_shown: bool,
     ) -> None:
+        """Record what was on screen, and whether the agent was given the screenshot."""
         self._files += 1
         saved = screenshot if self.save_screenshots else None
         self._write(
@@ -72,6 +76,7 @@ class Recorder:
             screenshot=self._save(f"screens/{self._files:05d}.jpg", saved),
             tree=self._save(f"trees/{self._files:05d}.xml", tree and tree.encode()),
             degraded=tree is None,
+            screenshot_shown=screenshot_shown,
         )
 
     def action(self, *, started: float, name: str, params: dict, error: str | None = None) -> None:

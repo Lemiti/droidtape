@@ -58,8 +58,10 @@ def wait_until_settled(
     policy: SettlePolicy,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
-) -> Settled:
+) -> tuple[Settled, str | None]:
     """Wait until two readings in a row agree on a screen other than `before`.
+
+    Also returns the last UI tree read.
 
     A screen that flickers and returns to `before` counts as unchanged. An app can drop out of
     the tree for a moment, so a screen of only system UI must last `system_only` seconds.
@@ -67,15 +69,16 @@ def wait_until_settled(
     started = clock()
     previous = before
     while True:
-        current = fingerprint(read_tree())
+        tree = read_tree()
+        current = fingerprint(tree)
         elapsed = clock() - started
         if before is None or current is None:
-            return Settled(None, False, elapsed)
+            return Settled(None, False, elapsed), tree
         changed = current != before
         believable = elapsed >= policy.system_only or not all(map(_is_system, current))
         if changed and believable and current == previous:
-            return Settled(True, True, elapsed)
+            return Settled(True, True, elapsed), tree
         if elapsed >= (policy.limit if changed else policy.reaction):
-            return Settled(changed, not changed, elapsed)
+            return Settled(changed, not changed, elapsed), tree
         previous = current
         sleep(policy.interval)

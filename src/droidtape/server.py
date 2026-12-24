@@ -10,17 +10,31 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from . import __version__
-from .device import Device, DeviceDisconnected, DeviceError, Element, parse_elements
+from .device import (
+    Device,
+    DeviceDisconnected,
+    DeviceError,
+    Element,
+    ScreenState,
+    parse_elements,
+)
+from .privacy import StatusBarFilter
 from .recording import Recorder
 from .settle import SettlePolicy, fingerprint, wait_until_settled
 
 INSTRUCTIONS = """\
 Controls one Android device and records everything you do on it.
 Call start_run with the task first, then repeat: observe, act. Call end_run when finished.
-Element refs like [7] come from the latest observe and expire after any action.
-After each action, droidtape waits briefly for the screen to settle and says whether it changed.
-Slow content may still be loading, so wait and observe again if something is missing.
+After each action, droidtape waits briefly for the screen to settle and returns the elements now on
+it. Element refs like [7] always mean the latest elements you were given. Call observe when you
+need a screenshot, for example for content that is missing from the elements.
+Slow content may still be loading, so wait if something is missing.
+The status bar is normally hidden. Use press_key for back and home.
 """
+SAME_ELEMENTS = (
+    "The elements and their refs are the same as before, so check that the action had an effect."
+)
+NO_TREE = "UI tree unavailable: observe, then use the screenshot and coordinates."
 MAX_WAIT = 30.0
 
 
@@ -33,7 +47,11 @@ class Session:
         runs_dir: Path,
         save_screenshots: bool,
         settle: SettlePolicy | None = None,
+        include_status_bar: bool = False,
     ):
+        self._include_status_bar = include_status_bar
+        self._status_bar = StatusBarFilter()
+        self._lines: list[str] = []  # the elements as last described to the agent
         self._settle = settle or SettlePolicy()
         self._open_device = open_device
         self._runs_dir = runs_dir
@@ -69,24 +87,55 @@ class Session:
             run, device = self._current_run(), self._connect()
             started = time.time()
             try:
-                screen = device.screen_state()
                 tree = device.ui_tree()
                 screenshot = device.screenshot() if include_screenshot else None
+                screen, screenshot = self._look(run, device, started, tree, screenshot, shown=True)
             except DeviceError as e:
                 self._fail(e)
-            elements = parse_elements(tree)
-            self._elements = {e.ref: e for e in elements}
-            run.observation(
-                started=started, screen=vars(screen), screenshot=screenshot, tree=tree
-            )
-            lines = [f"App: {screen.app or 'unknown'}. Screen: {screen.width}x{screen.height}."]
-            if tree is None:
-                lines.append("UI tree unavailable: use the screenshot and coordinates.")
-            lines += [e.describe() for e in elements]
+            lines = [_describe_screen(screen), *self._lines]
             content: list = ["\n".join(lines)]
             if screenshot:
                 content.append(Image(data=screenshot, format="jpeg"))
             return content
+
+    def _look(self, run, device, started, tree, screenshot, shown):
+        """Record the screen and give its elements fresh refs."""
+        screen = device.screen_state()
+        if not self._include_status_bar:
+            tree, screenshot = self._status_bar.apply(
+                tree, screenshot, screen.width, screen.height
+            )
+        elements = parse_elements(tree)
+        self._elements = {e.ref: e for e in elements}
+        self._lines = [e.describe() for e in elements] if tree else [NO_TREE]
+        run.observation(
+            started=started, screen=vars(screen), screenshot=screenshot, tree=tree,
+            screenshot_shown=shown and screenshot is not None,
+        )
+        return screen, screenshot
+
+    def _look_after_action(self, run, device, tree) -> str:
+        """Record the screen an action led to, and describe what is new on it."""
+        before, started = self._lines, time.time()
+        screenshot = None
+        if self._save_screenshots:
+            try:
+                screenshot = device.screenshot()
+            except DeviceDisconnected:
+                raise
+            except DeviceError:
+                pass  # some apps block screenshots; the action itself still worked
+        screen, _ = self._look(run, device, started, tree, screenshot, shown=False)
+        after = self._lines
+        if tree is None:
+            return NO_TREE
+        if after == before:
+            return SAME_ELEMENTS
+        if len(after) == len(before):
+            changed = [new for old, new in zip(before, after, strict=True) if new != old]
+            if len(changed) <= len(after) // 2:
+                return "\n".join(["Only these elements changed; other refs still work:", *changed])
+        return "\n".join([_describe_screen(screen), *after])
 
     def act(self, name: str, params: dict, do: Callable[[Device], None]) -> str:
         with self._lock:
@@ -95,12 +144,16 @@ class Session:
 
     def wait(self, seconds: float) -> str:
         with self._lock:
-            run = self._current_run()
-            self._elements = None
+            run, device = self._current_run(), self._connect()
             started = time.time()
             time.sleep(seconds)
             run.action(started=started, name="wait", params={"seconds": seconds})
-            return f"Waited {seconds:g} s."
+            try:
+                now = self._look_after_action(run, device, device.ui_tree())
+                now = "Nothing changed." if now == SAME_ELEMENTS else now
+                return f"Waited {seconds:g} s. {now}"
+            except DeviceError as e:
+                self._fail(e)
 
     def act_at(self, name: str, element: int | None, x: int | None, y: int | None) -> str:
         """Tap or long-press an element or a point."""
@@ -129,7 +182,7 @@ class Session:
             )
 
     def _perform(self, run, device, name, params, do) -> str:
-        self._elements = None  # even a failed action may have changed the screen
+        self._elements = None  # if the action fails, the screen may still have changed
         started = time.time()
         try:
             before = fingerprint(device.ui_tree())
@@ -140,11 +193,14 @@ class Session:
             self._fail(e)
         run.action(started=started, name=name, params=params)
         try:
-            settled = wait_until_settled(device.ui_tree, before, self._settle)
+            settled, tree = wait_until_settled(device.ui_tree, before, self._settle)
+            run.settled(vars(settled))
+            now = self._look_after_action(run, device, tree)
         except DeviceError as e:
             self._fail(e)
-        run.settled(vars(settled))
-        return f"{name} succeeded. {settled.describe()}"
+        # Saying "the screen changed" would mislead if it only returned to what the agent last saw.
+        reaction = "" if settled.changed and now == SAME_ELEMENTS else f"{settled.describe()} "
+        return f"{name} succeeded. {reaction}{now}"
 
     def _connect(self) -> Device:
         if self._device is None:
@@ -165,8 +221,10 @@ class Session:
             implicit=implicit,
             metadata=metadata,
             save_screenshots=self._save_screenshots,
+            status_bar_hidden=not self._include_status_bar,
         )
         self._run_is_implicit = implicit
+        self._lines = []  # a new run starts from a full list of elements
         return self._run
 
     def _end(self, status: str, **fields) -> None:
@@ -179,6 +237,10 @@ class Session:
             self._end("errored", reason=str(error))
             self._device = None
         raise ToolError(str(error)) from error
+
+
+def _describe_screen(screen: ScreenState) -> str:
+    return f"App: {screen.app or 'unknown'}. Screen: {screen.width}x{screen.height}."
 
 
 def build_server(session: Session) -> MCPServer:
@@ -242,7 +304,7 @@ def build_server(session: Session) -> MCPServer:
 
     @server.tool()
     def wait(seconds: float) -> str:
-        """Pause for a fixed time, up to 30 seconds. Does not check whether the screen changed."""
+        """Pause for a fixed time, up to 30 seconds, then return the elements on screen."""
         if not 0 <= seconds <= MAX_WAIT:
             raise ToolError(f"seconds must be between 0 and {MAX_WAIT:.0f}.")
         return session.wait(seconds)

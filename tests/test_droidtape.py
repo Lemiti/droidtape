@@ -1,15 +1,19 @@
 import asyncio
+import base64
+import io
 import json
 import subprocess
 import sys
 
 import pytest
 from mcp import Client
+from PIL import Image
 from simulated import JPEG, SimulatedDevice
 
 from droidtape.android import select_device
 from droidtape.cli import main
 from droidtape.device import DeviceError, parse_elements
+from droidtape.privacy import StatusBarFilter
 from droidtape.recording import list_runs, load_run
 from droidtape.server import Session, build_server
 from droidtape.settle import SettlePolicy, fingerprint, wait_until_settled
@@ -57,10 +61,12 @@ def test_records_a_run_and_acts_on_elements(tmp_path):
     assert first["action"]["params"]["element"]["text"] == "Save"
     seen = first["observations"][0]
     assert (tmp_path / "runs" / run["run_id"] / seen["screenshot"]).read_bytes() == JPEG
-    assert last["action"] is None and last["observations"][0]["screenshot"] is None
+    assert last["action"] is None and last["observations"][-1]["screenshot"] is None
+    after_tap = last["observations"][0]
+    assert after_tap["screenshot"] and not after_tap["screenshot_shown"]
 
 
-def test_element_refs_expire_and_failures_are_recorded(tmp_path):
+def test_refs_survive_actions_and_failures_are_recorded(tmp_path):
     device = SimulatedDevice()
     results, [run] = drive(tmp_path, [
         ("observe", {}),
@@ -69,10 +75,10 @@ def test_element_refs_expire_and_failures_are_recorded(tmp_path):
         ("tap", {"element": 1}),
         ("tap", {"x": 5}),
     ], device)
-    assert [r.is_error for r in results] == [False, True, False, True, True]
-    assert "Call observe first" in results[3].content[0].text
-    assert not [c for c in device.calls if c[0] == "tap"]
-    assert [s["action"]["ok"] for s in run["steps"]] == [False, True, False, False]
+    assert [r.is_error for r in results] == [False, True, False, False, True]
+    assert [c for c in device.calls if c[0] == "tap"] == [("tap", 200, 240)]
+    actions = [s["action"] for s in run["steps"] if s["action"]]
+    assert [a["ok"] for a in actions] == [False, True, True, False]
 
 
 def test_implicit_run_and_abandoned_explicit_run(tmp_path):
@@ -114,7 +120,7 @@ def test_interrupted_run_is_readable(tmp_path):
     with open(path / "events.jsonl", "ab") as f:
         f.write(b'{"type": "acti')
     run = load_run(path)
-    assert run["status"] == "incomplete" and len(run["steps"]) == 1
+    assert run["status"] == "incomplete" and len(run["steps"]) == 2
 
 
 def test_no_device_is_a_clear_tool_error(tmp_path):
@@ -146,7 +152,7 @@ def settle_over(readings, before="A"):
 
     return wait_until_settled(
         read, fingerprint(tree(before)), SettlePolicy(), clock=lambda: now[0], sleep=sleep
-    )
+    )[0]
 
 
 def test_settle_waits_for_a_late_change_to_finish():
@@ -184,7 +190,7 @@ def test_settle_doubts_a_screen_of_only_system_ui():
 
         return wait_until_settled(
             read, fingerprint(before), SettlePolicy(), lambda: now[0], lambda s: None
-        )
+        )[0]
 
     assert settle(app, [shade] * 4 + [app]).changed is False
     opened = settle(app, [shade])
@@ -208,7 +214,92 @@ def test_action_reports_and_records_the_screen_change(tmp_path):
     )
     assert "The screen changed" in results[0].content[0].text
     assert "No lasting change" in results[1].content[0].text
-    assert [s["settled"]["changed"] for s in run["steps"]] == [True, False]
+    assert [s["settled"]["changed"] for s in run["steps"] if s["settled"]] == [True, False]
+    assert "[1] Button text='Saved'" in results[0].content[0].text
+    assert "same as before" in results[1].content[0].text
+
+
+def test_a_screen_that_returns_to_the_last_look_is_not_called_changed(tmp_path):
+    class PopUp(SimulatedDevice):
+        """Shows something else only just before the tap, which the tap dismisses."""
+
+        def tap(self, x, y):
+            super().tap(x, y)
+            self.tree = usual
+
+    device = PopUp()
+    usual, other = device.tree, device.tree.replace("Save", "Pop-up")
+    results, _ = drive(tmp_path, [
+        ("observe", {}), lambda: setattr(device, "tree", other), ("tap", {"element": 1}),
+    ], device)
+    text = results[1].content[0].text
+    assert "The screen changed" not in text and "check that the action had an effect" in text
+
+
+def test_only_changed_elements_are_repeated(tmp_path):
+    row = '<node text="{}" bounds="[0,{}][9,{}]"/>'
+    rows = "".join(row.format(f"row {i}", i * 10, i * 10 + 9) for i in range(6))
+
+    class Counting(SimulatedDevice):
+        def tap(self, x, y):
+            super().tap(x, y)
+            self.tree = self.tree.replace("row 3", "row three")
+
+    results, _ = drive(
+        tmp_path, [("observe", {}), ("tap", {"x": 1, "y": 1})], Counting(f"<h>{rows}</h>")
+    )
+    text = results[1].content[0].text
+    assert "[4]  text='row three'" in text and "row 2" not in text
+
+
+SYSTEM = '<node package="com.android.systemui" bounds="[0,{}][720,{}]">'
+SYSTEM += '<node text="{}" bounds="[0,0][9,9]"/></node>'
+APP = '<node package="app" text="mine" bounds="[0,0][720,1480]"/>'
+
+
+def tops(jpeg):
+    """Return the brightness at the very top and in the middle of a screenshot."""
+    image = Image.open(io.BytesIO(jpeg)).convert("L")
+    return image.getpixel((5, 1)), image.getpixel((5, image.height // 2))
+
+
+def test_status_bar_and_popups_never_reach_agent_or_recording(tmp_path):
+    for bottom in (42, 300):  # a plain status bar, and one grown by a notification pop-up
+        tree = f"<h>{SYSTEM.format(0, bottom, 'Message from Abebe')}{APP}</h>"
+        where = tmp_path / str(bottom)
+        results, [run] = drive(
+            where, [("observe", {}), ("press_key", {"key": "back"})], SimulatedDevice(tree)
+        )
+        shown = "".join(c.text for r in results for c in r.content if c.type == "text")
+        assert "mine" in shown and "Abebe" not in shown
+        folder = where / "runs" / run["run_id"]
+        saved = b"".join(p.read_bytes() for p in folder.rglob("*") if p.is_file())
+        assert b"mine" in saved and b"Abebe" not in saved
+        screens = [p.read_bytes() for p in folder.glob("screens/*")]
+        screens.append(base64.b64decode(results[0].content[1].data))
+        assert len(screens) == 3
+        for screen in screens:
+            top, middle = tops(screen)
+            assert top < 30 and middle > 225
+
+
+def test_status_bar_filter_edge_cases():
+    bars = StatusBarFilter()
+    shade = f"<h>{SYSTEM.format(0, 1480, 'opened')}{SYSTEM.format(1396, 1480, 'nav')}</h>"
+    assert bars.apply(shade, JPEG, 720, 1480) == (shade, JPEG)
+    fullscreen = f"<h>{APP}{SYSTEM.format(1396, 1480, 'nav')}</h>"
+    tree, screenshot = bars.apply(fullscreen, JPEG, 720, 1480)
+    assert "nav" not in tree and screenshot == JPEG
+    _, screenshot = bars.apply(None, JPEG, 720, 1480)  # no tree: cover a likely bar anyway
+    assert tops(screenshot)[0] < 30
+
+
+def test_status_bar_can_be_included(tmp_path):
+    tree = f"<h>{SYSTEM.format(0, 42, 'x')}{APP}</h>"
+    session = Session(
+        lambda: SimulatedDevice(tree), tmp_path / "runs", True, FAST, include_status_bar=True
+    )
+    assert "text='x'" in session.observe(False)[0]
 
 
 def test_parse_elements_skips_noise_and_reports_state():
@@ -239,7 +330,7 @@ def test_cli_lists_and_shows_runs(tmp_path, capsys):
     _, [run] = drive(tmp_path, [("observe", {}), ("tap", {"element": 1})])
     where = ["--runs-dir", str(tmp_path / "runs")]
     assert main(["runs", "--json", *where]) == 0
-    assert json.loads(capsys.readouterr().out)[0]["steps"] == 1
+    assert json.loads(capsys.readouterr().out)[0]["steps"] == 2
     assert main(["show", run["run_id"], *where]) == 0
     assert "tap element='Save'" in capsys.readouterr().out
     assert main(["show", "nope", *where]) == 2

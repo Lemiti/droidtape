@@ -31,6 +31,7 @@ def _serve(args) -> None:
         lambda: AndroidDevice(select_device(args.device, list_devices())),
         args.runs_dir.resolve(),
         save_screenshots=not args.no_screenshots,
+        include_status_bar=args.include_status_bar,
     )
     try:
         build_server(session).run()
@@ -132,6 +133,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--device", metavar="SERIAL", help="device to use if several are connected")
     sub.add_argument("--no-screenshots", action="store_true",
                      help="do not save screenshots (UI text is still saved)")
+    sub.add_argument("--include-status-bar", action="store_true",
+                     help="show and record the status bar, including who sent notifications")
     runs_dir(sub)
 
     sub = command("runs", _runs, "List recorded runs, newest first.", "droidtape runs --json")

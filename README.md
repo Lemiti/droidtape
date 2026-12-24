@@ -72,7 +72,9 @@ On first use, droidtape copies a helper from the [uiautomator2](https://github.c
 
 Recordings contain screenshots and UI content from your device and may include personal information. Recordings are ignored by git by default; never commit recordings from a real account.
 
-**Redaction is not available yet.** Recordings save the screen, UI text, and everything the agent types, including passwords. Use a test device and dummy accounts. `serve --no-screenshots` stops screenshots being saved, but not UI text or typed text.
+The status bar and notification pop-ups are hidden by default, because they name who sent you messages.
+
+**Other redaction is not available yet.** Recordings save the rest of the screen, UI text, and everything the agent types, including passwords. Use a test device and dummy accounts. `serve --no-screenshots` stops screenshots being saved, but not UI text or typed text.
 
 ## Documentation
 

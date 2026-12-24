@@ -1,5 +1,9 @@
 """A simulated phone, so tests need no hardware (NFR-OSS-004)."""
 
+import io
+
+from PIL import Image
+
 from droidtape.device import DeviceDisconnected, DeviceInfo, ScreenState
 
 TREE = """<hierarchy rotation="0">
@@ -10,7 +14,15 @@ TREE = """<hierarchy rotation="0">
  enabled="false" bounds="[0,300][720,400]"/>
 <node class="android.widget.TextView" text="hidden" bounds="[0,0][0,0]"/>
 </node></hierarchy>"""
-JPEG = b"\xff\xd8simulated\xff\xd9"
+
+
+def white_screen(width=72, height=148):
+    output = io.BytesIO()
+    Image.new("RGB", (width, height), "white").save(output, "JPEG")
+    return output.getvalue()
+
+
+JPEG = white_screen()
 
 
 class SimulatedDevice:
