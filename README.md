@@ -66,9 +66,9 @@ Give your agent a task, then look at what it did:
 
 `view` prints a local web address where you can step through each run, with every tap marked on the screenshot. It works offline and only accepts connections from your computer.
 
-On first use, droidtape copies a helper from the [uiautomator2](https://github.com/openatx/uiautomator2) project to `/data/local/tmp/u2.apk` on the device. It is not installed as an app. To remove it, run `adb shell rm /data/local/tmp/u2.apk`.
+On first use, droidtape copies two files to `/data/local/tmp` on the device: `u2.apk`, a helper from the [uiautomator2](https://github.com/openatx/uiautomator2) project, and `droidtape-launcher.jar`, which starts it. Neither is installed as an app. To remove them, run `adb shell rm /data/local/tmp/u2.apk /data/local/tmp/droidtape-launcher.jar`.
 
-**Turn off the device's Wi-Fi and mobile data unless the task needs them, and avoid shared networks.** While droidtape is connected, the helper accepts connections from the device's network without a password, so others on that network may be able to control the device. See OI-25 in the [open questions](docs/open-questions.md).
+While it runs, the helper accepts connections only from the device itself, and only with a secret key that changes every session.
 
 ## Privacy note
 

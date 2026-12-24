@@ -23,7 +23,8 @@ OI-16 asks how to read the UI hierarchy quickly and reliably. OI-19 asks whether
 ## Consequences
 - droidtape would depend on a third-party binary that runs on the user's phone. This must be documented, and the file removable.
 - Session start needs a visible "preparing device" state, because first use is slow.
-- The helper listens on all of the phone's network interfaces while in use. This was found after the decision and must be settled before any release (OI-25).
+- As shipped by uiautomator2, the helper listens on all of the phone's network interfaces and accepts anyone. droidtape therefore starts it through its own small launcher, which is limited to the phone itself and needs a key (OI-25).
+- The launcher and `helper.py` rely on uiautomator2 internals, so the dependency is pinned to one minor version. Upgrades need a check on a real device.
 
 ## Not yet tested
 - Other phones and Android versions, emulators, and long sessions.

@@ -37,6 +37,7 @@ If you would like to work on something sizeable, **open an issue first** so we c
 | `docs/decisions/` | Architecture Decision Records (ADRs): the "why" behind design choices. |
 | `docs/open-questions.md` | Unresolved questions linked to requirement IDs. |
 | `src/droidtape/` | The Python package. |
+| `helper/` | Java source of the launcher that runs on the phone. After changing it, run `helper/build.sh` and commit the rebuilt `launcher.jar`. |
 | `tests/` | Tests, using a simulated phone. |
 | `spikes/` | Throwaway experiments, not product code. |
 

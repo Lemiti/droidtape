@@ -91,12 +91,12 @@ def _device_call(method):
 
 class AndroidDevice:
     def __init__(self, serial: str):
-        import uiautomator2  # slow to import, so only when a device is used
+        from .helper import PrivateDevice  # slow to import, so only when a device is used
 
         self.serial = serial
         self._info = _read_info(serial)
         try:
-            self._u2 = uiautomator2.connect_usb(serial)
+            self._u2 = PrivateDevice(serial)
             self._u2.info  # noqa: B018 - starts the helper
         except Exception as e:
             raise DeviceError(f"Could not start the on-device helper on {serial}: {e}") from e
