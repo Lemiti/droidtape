@@ -11,6 +11,7 @@ Changes to the recording format and the Task Spec schema are versioned separatel
 - Software Requirements Specification, open questions, and ADR-0001 (project name).
 - README, contribution guide, code of conduct, and security policy.
 - DCO sign-off check on pull requests.
+- Tests and lint on pull requests, without a device.
 - Changelog, issue templates, and pull request template.
 - Requirements for step boundaries (FR-REC-010) and action equivalence (FR-RPL-011).
 - Delivery order for v0.1, v0.2, and v1.0, and first device latency measurements.
