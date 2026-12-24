@@ -63,6 +63,7 @@ function describe(action) {
 
 function stepNote(step) {
   if (step.action && !step.action.ok) return ["Failed", "bad"];
+  if (step.just_before) return ["Screen had already changed", ""];
   if (step.settled && step.settled.changed === false) return ["No lasting change", ""];
   if (step.observations.some((o) => o.degraded)) return ["No UI tree", ""];
   return null;
@@ -144,6 +145,7 @@ function facts(step, seen) {
     add("Action", describe(a));
     add("Result", a.ok ? "Succeeded" : `Failed: ${a.error}`, a.ok ? null : "bad");
     add("Took", seconds(a.duration));
+    if (step.just_before) add("Just before", "The screen had changed since the agent last looked");
   }
   if (step.settled) {
     const s = step.settled;

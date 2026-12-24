@@ -23,6 +23,7 @@ OI-16 asks how to read the UI hierarchy quickly and reliably. OI-19 asks whether
 ## Consequences
 - droidtape would depend on a third-party binary that runs on the user's phone. This must be documented, and the file removable.
 - Session start needs a visible "preparing device" state, because first use is slow.
+- The helper listens on all of the phone's network interfaces while in use. This was found after the decision and must be settled before any release (OI-25).
 
 ## Not yet tested
 - Other phones and Android versions, emulators, and long sessions.

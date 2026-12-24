@@ -18,6 +18,7 @@ Changes to the recording format and the Task Spec schema are versioned separatel
 - Actions wait for the screen to settle and report whether it changed (FR-DEV-010).
 - The status bar and notification pop-ups are hidden from agents and recordings by default.
 - Actions return the elements now on screen, so agents need fewer separate looks.
+- Taps on an element that has moved or changed since the agent last looked are refused.
 - `droidtape view`, a local web viewer for recordings.
 - `droidtape devices`, `runs`, and `show` commands.
 - ADR-0002 (Python) and ADR-0004 (device access).

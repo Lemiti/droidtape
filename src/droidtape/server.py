@@ -26,8 +26,9 @@ INSTRUCTIONS = """\
 Controls one Android device and records everything you do on it.
 Call start_run with the task first, then repeat: observe, act. Call end_run when finished.
 After each action, droidtape waits briefly for the screen to settle and returns the elements now on
-it. Element refs like [7] always mean the latest elements you were given. Call observe when you
-need a screenshot, for example for content that is missing from the elements.
+it. Element refs like [7] always mean the latest elements you were given. If an element has moved
+since, the action is refused and you get the new elements: check them, then try again.
+Call observe when you need a screenshot, for example for content missing from the elements.
 Slow content may still be loading, so wait if something is missing.
 The status bar is normally hidden. Use press_key for back and home.
 """
@@ -51,6 +52,8 @@ class Session:
     ):
         self._include_status_bar = include_status_bar
         self._status_bar = StatusBarFilter()
+        self._seen: tuple | None = None  # fingerprint of the screen the agent last saw
+        self._screen: ScreenState | None = None
         self._lines: list[str] = []  # the elements as last described to the agent
         self._settle = settle or SettlePolicy()
         self._open_device = open_device
@@ -100,7 +103,8 @@ class Session:
 
     def _look(self, run, device, started, tree, screenshot, shown):
         """Record the screen and give its elements fresh refs."""
-        screen = device.screen_state()
+        self._seen = fingerprint(tree)
+        self._screen = screen = device.screen_state()
         if not self._include_status_bar:
             tree, screenshot = self._status_bar.apply(
                 tree, screenshot, screen.width, screen.height
@@ -160,6 +164,7 @@ class Session:
         with self._lock:
             run, device = self._current_run(), self._connect()
             params: dict = {"element": element, "x": x, "y": y}
+            target = None
             try:
                 if element is not None:
                     if x is not None or y is not None:
@@ -178,14 +183,26 @@ class Session:
                 raise ToolError(str(e)) from e
             point = (x, y)
             return self._perform(
-                run, device, name, params, lambda d: getattr(d, name)(*point)
+                run, device, name, params, lambda d: getattr(d, name)(*point), target
             )
 
-    def _perform(self, run, device, name, params, do) -> str:
+    def _perform(self, run, device, name, params, do, target: Element | None = None) -> str:
         self._elements = None  # if the action fails, the screen may still have changed
         started = time.time()
         try:
-            before = fingerprint(device.ui_tree())
+            tree, in_place = device.ui_tree(), True
+            if target is not None:
+                tree, in_place = self._wait_for_target(device, tree, target)
+        except DeviceError as e:
+            run.action(started=started, name=name, params=params, error=str(e))
+            self._fail(e)
+        if not in_place:
+            self._refuse(run, device, name, params, tree, target)
+        try:
+            before = fingerprint(tree)
+            moved_on = self._seen is not None and before != self._seen
+            if moved_on:
+                self._record_screen_before(run, tree)
             started = time.time()
             do(device)
         except DeviceError as e:
@@ -200,7 +217,34 @@ class Session:
             self._fail(e)
         # Saying "the screen changed" would mislead if it only returned to what the agent last saw.
         reaction = "" if settled.changed and now == SAME_ELEMENTS else f"{settled.describe()} "
-        return f"{name} succeeded. {reaction}{now}"
+        note = "The screen had changed since your last look. " if moved_on else ""
+        return f"{name} succeeded. {note}{reaction}{now}"
+
+    def _wait_for_target(self, device, tree, target: Element) -> tuple[str | None, bool]:
+        """Check that the target is where the agent saw it, allowing for a brief flicker."""
+        deadline = time.monotonic() + self._settle.reaction
+        while True:
+            if any(target.is_same_target(e) for e in parse_elements(tree)):
+                return tree, True
+            if time.monotonic() >= deadline:
+                return tree, False
+            time.sleep(self._settle.interval)
+            tree = device.ui_tree()
+
+    def _refuse(self, run, device, name, params, tree, target: Element):
+        error = f"{target.describe()} has changed, moved, or gone since your last look."
+        run.action(started=time.time(), name=name, params=params, error=error)
+        try:
+            now = self._look_after_action(run, device, tree)
+        except DeviceError as e:
+            self._fail(e)
+        raise ToolError(f"{name} was not done: {error} {now}")
+
+    def _record_screen_before(self, run, tree) -> None:
+        screen = self._screen
+        if not self._include_status_bar:
+            tree, _ = self._status_bar.apply(tree, None, screen.width, screen.height)
+        run.screen_before_action(screen=vars(screen), tree=tree)
 
     def _connect(self) -> Device:
         if self._device is None:
@@ -224,6 +268,7 @@ class Session:
             status_bar_hidden=not self._include_status_bar,
         )
         self._run_is_implicit = implicit
+        self._seen = None
         self._lines = []  # a new run starts from a full list of elements
         return self._run
 

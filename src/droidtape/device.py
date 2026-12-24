@@ -48,6 +48,13 @@ class Element:
         left, top, right, bottom = self.bounds
         return (left + right) // 2, (top + bottom) // 2
 
+    def is_same_target(self, other: "Element") -> bool:
+        """Whether this is the same thing in the same place, whatever its ref."""
+        return all(
+            getattr(self, name) == getattr(other, name)
+            for name in ("type", "text", "description", "resource_id", "bounds", "label")
+        ) and ("checked" in self.states) == ("checked" in other.states)
+
     def to_dict(self) -> dict:
         return asdict(self)
 

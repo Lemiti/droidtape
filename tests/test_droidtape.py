@@ -228,12 +228,64 @@ def test_a_screen_that_returns_to_the_last_look_is_not_called_changed(tmp_path):
             self.tree = usual
 
     device = PopUp()
-    usual, other = device.tree, device.tree.replace("Save", "Pop-up")
+    usual = device.tree
+    other = usual.replace('content-desc="Name"', 'content-desc="Pop-up"')
     results, _ = drive(tmp_path, [
         ("observe", {}), lambda: setattr(device, "tree", other), ("tap", {"element": 1}),
     ], device)
     text = results[1].content[0].text
     assert "The screen changed" not in text and "check that the action had an effect" in text
+
+
+def test_moved_element_is_not_tapped(tmp_path):
+    device = SimulatedDevice()
+    shifted = device.tree.replace("[100,200][300,280]", "[100,600][300,680]")
+    swapped = device.tree.replace("Save", "Delete")  # same place, different button
+    for number, tree in enumerate((shifted, swapped, None)):
+        device = SimulatedDevice()
+        results, [run] = drive(tmp_path / str(number), [
+            ("observe", {}),
+            lambda device=device, tree=tree: setattr(device, "tree", tree),
+            ("tap", {"element": 1}),
+            ("tap", {"element": 1}),
+        ], device)
+        refused, retried = results[1:]
+        assert refused.is_error and "was not done" in refused.content[0].text
+        first = run["steps"][0]["action"]
+        assert not first["ok"] and "since your last look" in first["error"]
+        taps = [c for c in device.calls if c[0] == "tap"]
+        if tree is None:
+            assert "UI tree unavailable" in refused.content[0].text and not taps
+        else:
+            assert not retried.is_error and len(taps) == 1
+
+
+def test_flicker_before_a_tap_is_waited_out(tmp_path):
+    device = SimulatedDevice()
+    session = Session(lambda: device, tmp_path / "runs", True, SettlePolicy(0.5, 0, 0.01))
+    session.observe(False)
+    usual, reads = device.tree, []
+
+    def flicker():
+        reads.append(1)
+        return "<h/>" if len(reads) < 4 else usual
+
+    device.ui_tree = flicker
+    assert session.act_at("tap", 1, None, None).startswith("tap succeeded")
+
+
+def test_screen_that_changed_before_an_action_is_recorded(tmp_path):
+    device = SimulatedDevice()
+    other = device.tree.replace('content-desc="Name"', 'content-desc="Pop-up"')
+    results, [run] = drive(tmp_path, [
+        ("observe", {}), lambda: setattr(device, "tree", other), ("tap", {"element": 1}),
+        ("tap", {"element": 1}),
+    ], device)
+    assert "had changed since your last look" in results[1].content[0].text
+    assert "had changed" not in results[2].content[0].text
+    first, second = run["steps"][:2]
+    saved = tmp_path / "runs" / run["run_id"] / first["just_before"]["tree"]
+    assert "Pop-up" in saved.read_text() and second["just_before"] is None
 
 
 def test_only_changed_elements_are_repeated(tmp_path):

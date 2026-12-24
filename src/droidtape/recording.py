@@ -79,6 +79,15 @@ class Recorder:
             screenshot_shown=screenshot_shown,
         )
 
+    def screen_before_action(self, *, screen: dict, tree: str | None) -> None:
+        """Record that the screen had changed since the agent last looked at it."""
+        self._files += 1
+        self._write(
+            "screen_before_action",
+            screen=screen,
+            tree=self._save(f"trees/{self._files:05d}.xml", tree and tree.encode()),
+        )
+
     def action(self, *, started: float, name: str, params: dict, error: str | None = None) -> None:
         self._write(
             "action",
@@ -127,17 +136,21 @@ def load_run(path: Path) -> dict:
         raise ValueError(f"{path} is not a readable droidtape run")
     start, last = events[0], events[-1]
     ended = last["type"] == "run_ended"
-    steps, observations = [], []
+    steps, observations, just_before = [], [], None
     for event in events[1:]:
         if event["type"] == "observation":
             observations.append(event)
+        elif event["type"] == "screen_before_action":
+            just_before = event
         elif event["type"] == "action":
-            steps.append({"observations": observations, "action": event, "settled": None})
-            observations = []
+            steps.append({"observations": observations, "just_before": just_before,
+                          "action": event, "settled": None})
+            observations, just_before = [], None
         elif event["type"] == "settled":
             steps[-1]["settled"] = {k: event[k] for k in ("changed", "stable", "duration")}
     if observations:
-        steps.append({"observations": observations, "action": None, "settled": None})
+        steps.append({"observations": observations, "just_before": None,
+                      "action": None, "settled": None})
     return {
         **{k: v for k, v in start.items() if k not in ("type", "time")},
         "status": last["status"] if ended else "incomplete",

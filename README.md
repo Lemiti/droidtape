@@ -68,6 +68,8 @@ Give your agent a task, then look at what it did:
 
 On first use, droidtape copies a helper from the [uiautomator2](https://github.com/openatx/uiautomator2) project to `/data/local/tmp/u2.apk` on the device. It is not installed as an app. To remove it, run `adb shell rm /data/local/tmp/u2.apk`.
 
+**Turn off the device's Wi-Fi and mobile data unless the task needs them, and avoid shared networks.** While droidtape is connected, the helper accepts connections from the device's network without a password, so others on that network may be able to control the device. See OI-25 in the [open questions](docs/open-questions.md).
+
 ## Privacy note
 
 Recordings contain screenshots and UI content from your device and may include personal information. Recordings are ignored by git by default; never commit recordings from a real account.
