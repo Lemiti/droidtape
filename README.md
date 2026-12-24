@@ -13,11 +13,19 @@ droidtape gives you a "tape" of every agent run so you can inspect it, replay it
 ## What it will do
 
 - **Record**: capture each step of an agent run: screenshot, UI tree, the agent's action, latency, and cost.
-- **Replay**: feed a recorded run's observations back to your agent without a device, and detect the first point where the agent's behavior diverges. (Your agent may still call its model during replay.)
+- **Replay**: feed a recorded run's observations back to your agent without a device, and detect the first point where the agent's behavior meaningfully diverges. (Your agent may still call its model during replay.)
 - **Regression-test**: run a task N times on a device or emulator and compare pass rate, steps, and cost against a baseline, with CI-friendly output.
 - **Diff**: see exactly where two runs diverged.
 
-Agents are meant to connect through a standard agent-facing interface, so existing agents can be recorded without code changes.
+Agents connect through the Model Context Protocol (MCP), so MCP-capable agents can be recorded without code changes. Agents that call `adb` directly will need adapting.
+
+## Planned releases
+
+- **v0.1**: record an agent on one device and inspect the run in a simple viewer.
+- **v0.2**: run tasks repeatedly and compare pass rates.
+- **v1.0**: replay recorded observations without a device, plus the remaining required features.
+
+See the [delivery order](docs/SRS.md#81-delivery-order) for details.
 
 ## Requirements
 

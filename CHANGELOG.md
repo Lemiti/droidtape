@@ -1,0 +1,21 @@
+# Changelog
+
+Notable changes to droidtape are recorded here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/).
+
+Changes to the recording format and the Task Spec schema are versioned separately and must be called out explicitly.
+
+## [Unreleased]
+
+### Added
+
+- Software Requirements Specification, open questions, and ADR-0001 (project name).
+- README, contribution guide, code of conduct, and security policy.
+- DCO sign-off check on pull requests.
+- Changelog, issue templates, and pull request template.
+- Requirements for step boundaries (FR-REC-010) and action equivalence (FR-RPL-011).
+- Delivery order for v0.1, v0.2, and v1.0, and first device latency measurements.
+
+### Changed
+
+- Action Replay and Fork are deferred and no longer required for v1.0.
+- Proposed minimum Android version lowered from 10 (API 29) to 9 (API 28).
