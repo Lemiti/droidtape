@@ -61,7 +61,10 @@ Give your agent a task, then look at what it did:
 ```bash
 .venv/bin/droidtape runs --runs-dir /path/to/runs
 .venv/bin/droidtape show RUN_ID --runs-dir /path/to/runs
+.venv/bin/droidtape view --runs-dir /path/to/runs
 ```
+
+`view` prints a local web address where you can step through each run, with every tap marked on the screenshot. It works offline and only accepts connections from your computer.
 
 On first use, droidtape copies a helper from the [uiautomator2](https://github.com/openatx/uiautomator2) project to `/data/local/tmp/u2.apk` on the device. It is not installed as an app. To remove it, run `adb shell rm /data/local/tmp/u2.apk`.
 

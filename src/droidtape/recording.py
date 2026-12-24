@@ -147,3 +147,15 @@ def load_run(path: Path) -> dict:
 def list_runs(runs_dir: Path) -> list[Path]:
     """Return run directories, newest first."""
     return sorted((p.parent for p in Path(runs_dir).glob("*/events.jsonl")), reverse=True)
+
+
+def summarize(path: Path) -> dict:
+    """Return the fields of a run worth listing, even if the run cannot be read."""
+    summary = {"run_id": path.name, "status": "unreadable", "outcome": None, "task": "",
+               "started": None, "duration": None, "steps": 0, "device": ""}
+    try:
+        run = load_run(path)
+        device = f"{run['device']['model']}, Android {run['device']['android_version']}"
+    except (OSError, ValueError, KeyError):
+        return summary
+    return summary | {k: run[k] for k in summary} | {"steps": len(run["steps"]), "device": device}

@@ -218,6 +218,13 @@ def test_parse_elements_skips_noise_and_reports_state():
     assert parse_elements("<broken") == []
 
 
+def test_clickable_container_is_labelled_by_its_contents():
+    xml = """<h><node class="Row" clickable="true" bounds="[0,0][9,9]">
+    <node text="Android version" bounds="[1,1][5,5]"/></node></h>"""
+    assert parse_elements(xml)[0].label == "Android version"
+    assert "contains='Android version'" in parse_elements(xml)[0].describe()
+
+
 def test_device_selection_never_guesses():
     a, b = ({"serial": s, "state": "device"} for s in "ab")
     assert select_device(None, [a]) == "a"

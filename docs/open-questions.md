@@ -28,7 +28,7 @@ This file tracks unresolved questions about droidtape. It is the place to record
 | OI-8 | Validate performance targets against real measurements. | NFR-PERF-* | Open | Measure during the spike; revise targets if unrealistic. NFR-PERF-001 excludes device time, so it would pass even with the multi-second UI captures in OI-16. Consider a separate end-to-end observation target. |
 | OI-9 | Default redaction rules shipped with the product (for example, password fields). | FR-REC-006 | Open | |
 | OI-10 | Privacy handling of model-call data (prompts and responses may contain sensitive content). | FR-AGI-004, FR-REC-006 | Open | |
-| OI-11 | Implementation language(s) and overall stack for the core. | C-4, NFR-OSS-004 | Resolved | Python, see [ADR-0002](decisions/0002-language-and-stack.md). The viewer stack is still to be decided. |
+| OI-11 | Implementation language(s) and overall stack for the core. | C-4, NFR-OSS-004 | Resolved | Python, see [ADR-0002](decisions/0002-language-and-stack.md). |
 | OI-12 | Should Observation Replay also replay recorded **model outputs** (so replay needs no model calls), or only recorded observations? | FR-RPL-002, FR-AGI-004 | Open | As specified, the agent still calls its model during Observation Replay, so replay can cost money. README wording should not claim "no model spend" until this is decided. |
 | OI-13 | Are SDKs needed for v1, given agents connect through MCP with no code changes? | FR-AGI-001 | Open | Likely unnecessary for v1; revisit after the spike. |
 | OI-14 | Package-name placeholders: which registries hold placeholder releases, and what is their maintenance plan (tokens, 2FA, ownership)? | ADR-0001 | Open | Keep README status and ADR consequences consistent with what is actually published. |

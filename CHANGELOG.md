@@ -16,6 +16,7 @@ Changes to the recording format and the Task Spec schema are versioned separatel
 - Delivery order for v0.1, v0.2, and v1.0, and first device latency measurements.
 - MCP server (`droidtape serve`) that lets an agent see and operate one Android device and records each run.
 - Actions wait for the screen to settle and report whether it changed (FR-DEV-010).
+- `droidtape view`, a local web viewer for recordings.
 - `droidtape devices`, `runs`, and `show` commands.
 - ADR-0002 (Python) and ADR-0004 (device access).
 

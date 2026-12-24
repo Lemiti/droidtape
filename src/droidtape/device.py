@@ -41,6 +41,7 @@ class Element:
     resource_id: str
     bounds: tuple[int, int, int, int]
     states: tuple[str, ...]
+    label: str = ""  # text inside a clickable element that has none of its own
 
     @property
     def center(self) -> tuple[int, int]:
@@ -56,6 +57,8 @@ class Element:
             parts.append(f"text={self.text!r}")
         if self.description:
             parts.append(f"desc={self.description!r}")
+        if self.label:
+            parts.append(f"contains={self.label!r}")
         if self.resource_id:
             parts.append(f"id={self.resource_id}")
         parts.append("({},{})-({},{})".format(*self.bounds))
@@ -107,6 +110,10 @@ def parse_elements(xml: str | None) -> list[Element]:
         states = [s for s in _STATES if node.get(s) == "true"]
         if node.get("enabled") == "false":
             states.append("disabled")
+        label = ""
+        if node.get("clickable") == "true" and not (text or description):
+            inner = (n.get("text") or n.get("content-desc") for n in node.iter("node"))
+            label = ", ".join(t for t in inner if t)[:80]
         elements.append(
             Element(
                 ref=len(elements) + 1,
@@ -116,6 +123,7 @@ def parse_elements(xml: str | None) -> list[Element]:
                 resource_id=node.get("resource-id", ""),
                 bounds=(left, top, right, bottom),
                 states=tuple(states),
+                label=label,
             )
         )
     return elements

@@ -17,4 +17,4 @@ The core is written in Python 3.11 or later, using the official MCP Python SDK a
 - Agents connect through MCP, so agents in any language can be recorded.
 - The recording format stays language-neutral (SRS C-5).
 - Python start-up time counts against the 1-second CLI target (NFR-PERF-004), so heavy imports must load only when needed.
-- The viewer's stack is not decided here.
+- The viewer uses the standard library's HTTP server with plain HTML, CSS, and JavaScript, so it needs no build step and no extra dependencies.

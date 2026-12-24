@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import __version__
 from .device import DeviceError
-from .recording import list_runs, load_run
+from .recording import list_runs, load_run, summarize
 
 
 def _devices(args) -> None:
@@ -38,19 +38,8 @@ def _serve(args) -> None:
         session.close()
 
 
-def _summary(path: Path) -> dict:
-    try:
-        run = load_run(path)
-    except (OSError, ValueError, KeyError):
-        return {"run_id": path.name, "status": "unreadable", "outcome": None, "task": "",
-                "steps": 0, "started": None, "duration": None}
-    return {k: run[k] for k in ("run_id", "status", "outcome", "task", "started", "duration")} | {
-        "steps": len(run["steps"])
-    }
-
-
 def _runs(args) -> None:
-    runs = [_summary(p) for p in list_runs(args.runs_dir)]
+    runs = [summarize(p) for p in list_runs(args.runs_dir)]
     if args.json:
         print(json.dumps(runs, indent=2))
     elif not runs:
@@ -61,13 +50,31 @@ def _runs(args) -> None:
             print(f"{r['run_id']}  {status:20}  {r['steps']:3} steps  {r['task'] or '(no task)'}")
 
 
+def _view(args) -> None:
+    from .viewer import ViewerServer
+
+    if not args.runs_dir.is_dir():
+        raise DeviceError(f"There is no folder {args.runs_dir}. Choose one with --runs-dir.")
+    try:
+        server = ViewerServer(args.runs_dir, args.port)
+    except OSError as e:
+        raise DeviceError(f"Could not use port {args.port}: {e}. Try another --port.") from e
+    with server:
+        print(f"Viewing {args.runs_dir} at {server.url} (press Ctrl+C to stop)", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
 def _describe_action(action: dict | None) -> str:
     if action is None:
         return "(no action)"
     params = {k: v for k, v in action["params"].items() if v is not None}
     element = params.get("element")
     if isinstance(element, dict):
-        label = element["text"] or element["description"] or element["resource_id"]
+        names = ("text", "description", "label", "resource_id")
+        label = next((element[n] for n in names if element.get(n)), "")
         params["element"] = label or f"unlabelled {element['type']}"
     text = f"{action['name']} " + " ".join(f"{k}={v!r}" for k, v in params.items())
     return text if action["ok"] else f"{text}  FAILED: {action['error']}"
@@ -134,6 +141,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = command("show", _show, "Show the steps of a run.", "droidtape show RUN_ID")
     sub.add_argument("run_id", metavar="RUN_ID")
     sub.add_argument("--json", action="store_true", help="print JSON")
+    runs_dir(sub)
+
+    sub = command("view", _view, "Browse recordings in a local web page.", "droidtape view")
+    sub.add_argument("--port", type=int, default=8737, help="port to use (default: 8737)")
     runs_dir(sub)
     return parser
 
