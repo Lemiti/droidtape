@@ -43,6 +43,12 @@ function elementLabel(e) {
   return e.text || e.description || e.label || e.resource_id || `unlabelled ${e.type}`;
 }
 
+// Compared by content, because refs in a recording are not positions in the list.
+function sameElement(a, b) {
+  const key = (e) => JSON.stringify([e.type, e.text, e.description, e.resource_id, e.bounds]);
+  return key(a) === key(b);
+}
+
 function describe(action) {
   if (!action) return "Last look, no action";
   const p = action.params;
@@ -209,7 +215,7 @@ function showStep() {
       };
       const hide = () => highlight && highlight.remove();
       list.append(el("li", {
-        class: target && target.ref === e.ref ? "target" : null, onmouseenter: show, onmouseleave: hide,
+        class: target && target.bounds && sameElement(target, e) ? "target" : null, onmouseenter: show, onmouseleave: hide,
       }, elementLabel(e), " ", el("small", {}, [e.type, ...e.states].join(", "))));
     }
   }).catch((error) => list.replaceWith(el("p", { class: "bad" }, error.message)));

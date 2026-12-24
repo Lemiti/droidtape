@@ -1,11 +1,13 @@
 """The MCP server agents connect to. Everything that crosses it is recorded."""
 
+import functools
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
+import anyio
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
@@ -15,6 +17,7 @@ from .device import (
     DeviceDisconnected,
     DeviceError,
     Element,
+    RefKeeper,
     ScreenState,
     parse_elements,
 )
@@ -26,8 +29,9 @@ INSTRUCTIONS = """\
 Controls one Android device and records everything you do on it.
 Call start_run with the task first, then repeat: observe, act. Call end_run when finished.
 After each action, droidtape waits briefly for the screen to settle and returns the elements now on
-it. Element refs like [7] always mean the latest elements you were given. If an element has moved
-since, the action is refused and you get the new elements: check them, then try again.
+it. An element keeps its ref, like [7], while it stays unchanged on screen, and refs are never
+reused. If an element has moved or changed, using its old ref is refused: check the latest
+elements, then try again.
 Call observe when you need a screenshot, for example for content missing from the elements.
 Slow content may still be loading, so wait if something is missing.
 The status bar is normally hidden. Use press_key for back and home.
@@ -54,7 +58,8 @@ class Session:
         self._status_bar = StatusBarFilter()
         self._seen: tuple | None = None  # fingerprint of the screen the agent last saw
         self._screen: ScreenState | None = None
-        self._lines: list[str] = []  # the elements as last described to the agent
+        self._refs = RefKeeper()
+        self._lines: dict[int, str] = {}  # elements by ref, as last described to the agent
         self._settle = settle or SettlePolicy()
         self._open_device = open_device
         self._runs_dir = runs_dir
@@ -95,23 +100,22 @@ class Session:
                 screen, screenshot = self._look(run, device, started, tree, screenshot, shown=True)
             except DeviceError as e:
                 self._fail(e)
-            lines = [_describe_screen(screen), *self._lines]
+            lines = [_describe_screen(screen), *(self._lines.values() if tree else [NO_TREE])]
             content: list = ["\n".join(lines)]
             if screenshot:
                 content.append(Image(data=screenshot, format="jpeg"))
             return content
 
     def _look(self, run, device, started, tree, screenshot, shown):
-        """Record the screen and give its elements fresh refs."""
+        """Record the screen and work out the refs of its elements."""
         self._seen = fingerprint(tree)
         self._screen = screen = device.screen_state()
         if not self._include_status_bar:
             tree, screenshot = self._status_bar.apply(
                 tree, screenshot, screen.width, screen.height
             )
-        elements = parse_elements(tree)
-        self._elements = {e.ref: e for e in elements}
-        self._lines = [e.describe() for e in elements] if tree else [NO_TREE]
+        self._elements = {e.ref: e for e in self._refs.assign(parse_elements(tree))}
+        self._lines = {ref: e.describe() for ref, e in self._elements.items()}
         run.observation(
             started=started, screen=vars(screen), screenshot=screenshot, tree=tree,
             screenshot_shown=shown and screenshot is not None,
@@ -135,11 +139,13 @@ class Session:
             return NO_TREE
         if after == before:
             return SAME_ELEMENTS
-        if len(after) == len(before):
-            changed = [new for old, new in zip(before, after, strict=True) if new != old]
-            if len(changed) <= len(after) // 2:
-                return "\n".join(["Only these elements changed; other refs still work:", *changed])
-        return "\n".join([_describe_screen(screen), *after])
+        new = [line for ref, line in after.items() if before.get(ref) != line]
+        if len(new) > len(after) // 2:
+            return "\n".join([_describe_screen(screen), *after.values()])
+        lines = ["New or changed elements (all others keep their refs):", *new] if new else []
+        if gone := [f"[{ref}]" for ref in before if ref not in after]:
+            lines.append(f"Gone: {', '.join(gone)}")
+        return "\n".join(lines)
 
     def act(self, name: str, params: dict, do: Callable[[Device], None]) -> str:
         with self._lock:
@@ -172,7 +178,10 @@ class Session:
                     if self._elements is None:
                         raise DeviceError("Element refs have expired. Call observe first.")
                     if element not in self._elements:
-                        raise DeviceError(f"There is no element [{element}] on this screen.")
+                        raise DeviceError(
+                            f"Element [{element}] is not on the screen now. It may have changed or "
+                            "gone since you chose it. Check the latest elements."
+                        )
                     target = self._elements[element]
                     x, y = target.center
                     params = {"element": target.to_dict(), "x": x, "y": y}
@@ -269,7 +278,7 @@ class Session:
         )
         self._run_is_implicit = implicit
         self._seen = None
-        self._lines = []  # a new run starts from a full list of elements
+        self._lines = {}  # a new run starts from a full list of elements
         return self._run
 
     def _end(self, status: str, **fields) -> None:
@@ -292,8 +301,24 @@ def build_server(session: Session) -> MCPServer:
     server = MCPServer(
         "droidtape", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING"
     )
+    queue = anyio.Lock()  # first come, first served, unlike threading.Lock
 
-    @server.tool()
+    def tool(**options):
+        """Register a tool that runs in a thread, in the order requests arrive."""
+
+        def register(function):
+            @functools.wraps(function)
+            async def run(*args, **kwargs):
+                async with queue:
+                    return await anyio.to_thread.run_sync(
+                        functools.partial(function, *args, **kwargs)
+                    )
+
+            return server.tool(**options)(run)
+
+        return register
+
+    @tool()
     def start_run(
         task: str, agent: str | None = None, model: str | None = None,
         tags: list[str] | None = None,
@@ -302,29 +327,29 @@ def build_server(session: Session) -> MCPServer:
         run_id = session.start_run(task, {"agent": agent, "model": model, "tags": tags or []})
         return f"Started run {run_id}"
 
-    @server.tool()
+    @tool()
     def end_run(
         outcome: Literal["success", "failure", "abandoned"], summary: str | None = None
     ) -> str:
         """Finish the current run and report whether the task was accomplished."""
         return f"Saved run {session.end_run(outcome, summary)}"
 
-    @server.tool(structured_output=False)
+    @tool(structured_output=False)
     def observe(include_screenshot: bool = True) -> list:
         """See the screen: the app in front, its elements with refs, and a screenshot."""
         return session.observe(include_screenshot)
 
-    @server.tool()
+    @tool()
     def tap(element: int | None = None, x: int | None = None, y: int | None = None) -> str:
         """Tap an element by ref (preferred) or a point in screen pixels."""
         return session.act_at("tap", element, x, y)
 
-    @server.tool()
+    @tool()
     def long_press(element: int | None = None, x: int | None = None, y: int | None = None) -> str:
         """Long-press an element by ref (preferred) or a point in screen pixels."""
         return session.act_at("long_press", element, x, y)
 
-    @server.tool()
+    @tool()
     def swipe(x1: int, y1: int, x2: int, y2: int, duration: float = 0.3) -> str:
         """Drag from one point to another. To scroll down, swipe upward."""
         if not 0 < duration <= 10:
@@ -332,22 +357,22 @@ def build_server(session: Session) -> MCPServer:
         params = {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "duration": duration}
         return session.act("swipe", params, lambda d: d.swipe(**params))
 
-    @server.tool()
+    @tool()
     def type_text(text: str) -> str:
         """Type into the focused text field. The text is saved in the recording."""
         return session.act("type_text", {"text": text}, lambda d: d.type_text(text))
 
-    @server.tool()
+    @tool()
     def press_key(key: Literal["back", "home", "enter"]) -> str:
         """Press a device key."""
         return session.act("press_key", {"key": key}, lambda d: d.press_key(key))
 
-    @server.tool()
+    @tool()
     def launch_app(package: str) -> str:
         """Open an app by package name, for example com.android.settings."""
         return session.act("launch_app", {"package": package}, lambda d: d.launch_app(package))
 
-    @server.tool()
+    @tool()
     def wait(seconds: float) -> str:
         """Pause for a fixed time, up to 30 seconds, then return the elements on screen."""
         if not 0 <= seconds <= MAX_WAIT:

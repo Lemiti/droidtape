@@ -11,6 +11,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 dependencies = [
+    "anyio>=4.9",
     "mcp>=2.4,<3",
     "pillow>=10",
     "uiautomator2>=3.15.3,<3.16",

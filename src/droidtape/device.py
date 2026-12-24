@@ -2,7 +2,8 @@
 
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import asdict, dataclass
+from collections import defaultdict, deque
+from dataclasses import asdict, dataclass, replace
 from typing import Protocol
 
 KEYS = {"back": 4, "home": 3, "enter": 66}
@@ -50,10 +51,12 @@ class Element:
 
     def is_same_target(self, other: "Element") -> bool:
         """Whether this is the same thing in the same place, whatever its ref."""
-        return all(
-            getattr(self, name) == getattr(other, name)
-            for name in ("type", "text", "description", "resource_id", "bounds", "label")
-        ) and ("checked" in self.states) == ("checked" in other.states)
+        return self.identity == other.identity
+
+    @property
+    def identity(self) -> tuple:
+        return (self.type, self.text, self.description, self.resource_id, self.bounds,
+                self.label, "checked" in self.states)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -89,6 +92,34 @@ class Device(Protocol):
     def type_text(self, text: str) -> None: ...
     def press_key(self, key: str) -> None: ...
     def launch_app(self, package: str) -> None: ...
+
+
+class RefKeeper:
+    """Gives elements refs that stay theirs from look to look and are never reused.
+
+    Agents send several actions at once, so a ref must not come to mean a different element
+    when something else appears on the screen.
+    """
+
+    def __init__(self) -> None:
+        self._last: list[Element] = []
+        self._next = 1
+
+    def assign(self, elements: list[Element]) -> list[Element]:
+        known = defaultdict(deque)
+        for element in self._last:
+            known[element.identity].append(element.ref)
+        assigned = []
+        for element in elements:
+            refs = known[element.identity]
+            if refs:
+                ref = refs.popleft()
+            else:
+                ref, self._next = self._next, self._next + 1
+            assigned.append(replace(element, ref=ref))
+        if assigned:
+            self._last = assigned
+        return assigned
 
 
 _BOUNDS = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")

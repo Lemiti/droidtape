@@ -18,6 +18,7 @@ Changes to the recording format and the Task Spec schema are versioned separatel
 - MCP server (`droidtape serve`) that lets an agent see and operate one Android device and records each run.
 - Actions wait for the screen to settle and report whether it changed (FR-DEV-010).
 - The status bar and notification pop-ups are hidden from agents and recordings by default.
+- Actions sent together run in the order they were sent, and element refs are never reused.
 - Actions return the elements now on screen, so agents need fewer separate looks.
 - Taps on an element that has moved or changed since the agent last looked are refused.
 - The on-device helper is reachable only from the device itself and needs a per-session key.

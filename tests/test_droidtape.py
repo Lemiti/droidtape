@@ -4,7 +4,10 @@ import io
 import json
 import subprocess
 import sys
+import threading
+import time
 
+import anyio
 import pytest
 from mcp import Client
 from PIL import Image
@@ -237,6 +240,64 @@ def test_a_screen_that_returns_to_the_last_look_is_not_called_changed(tmp_path):
     assert "The screen changed" not in text and "check that the action had an effect" in text
 
 
+def test_queued_taps_hit_the_right_keys_when_an_element_appears(tmp_path):
+    """Replays a real run: a preview appeared mid-sequence and shifted the numbering."""
+    keys = "123"
+
+    class Calculator(SimulatedDevice):
+        pressed = ""
+
+        def ui_tree(self):
+            def node(text, top):
+                return f'<node text="{text}" clickable="true" bounds="[0,{top}][90,{top + 90}]"/>'
+
+            display = node(f"typed {self.pressed}", 0) + (
+                node("preview", 100) if len(self.pressed) == 1 else ""
+            )
+            return "<h>" + display + "".join(
+                node(k, 200 + 100 * i) for i, k in enumerate(keys)
+            ) + "</h>"
+
+        def tap(self, x, y):
+            super().tap(x, y)
+            self.pressed += keys[(y - 200) // 100]
+
+    device = Calculator()
+    # Refs from the first look: [1] display, [2] "1", [3] "2", [4] "3".
+    results, _ = drive(tmp_path, [
+        ("observe", {}), ("tap", {"element": 2}), ("tap", {"element": 3}), ("tap", {"element": 4}),
+        ("tap", {"element": 1}),
+    ], device)
+    assert device.pressed == "123"
+    assert "preview" in results[1].content[0].text and "Gone: [1]" in results[1].content[0].text
+    assert results[4].is_error and "is not on the screen now" in results[4].content[0].text
+
+
+def test_actions_sent_together_run_in_order():
+    class StubSession:
+        """Stands in for a session, without a device or recording, to allow many attempts."""
+
+        def __init__(self):
+            self.lock, self.order = threading.Lock(), []
+
+        def act_at(self, name, element, x, y):
+            with self.lock:
+                time.sleep(0.001)
+                self.order.append(x)
+            return "done"
+
+    async def go(session):
+        async with Client(build_server(session)) as client:
+            async with anyio.create_task_group() as together:
+                for x in range(20):
+                    together.start_soon(client.call_tool, "tap", {"x": x, "y": 0})
+
+    for _ in range(20):
+        session = StubSession()
+        asyncio.run(go(session))
+        assert session.order == list(range(20))
+
+
 def test_moved_element_is_not_tapped(tmp_path):
     device = SimulatedDevice()
     shifted = device.tree.replace("[100,200][300,280]", "[100,600][300,680]")
@@ -247,9 +308,11 @@ def test_moved_element_is_not_tapped(tmp_path):
             ("observe", {}),
             lambda device=device, tree=tree: setattr(device, "tree", tree),
             ("tap", {"element": 1}),
-            ("tap", {"element": 1}),
+            ("tap", {"element": 1}),  # the old ref stays refused
+            ("tap", {"element": 3}),  # the new one, after refs 1 and 2
         ], device)
-        refused, retried = results[1:]
+        refused, again, retried = results[1:]
+        assert again.is_error
         assert refused.is_error and "was not done" in refused.content[0].text
         first = run["steps"][0]["action"]
         assert not first["ok"] and "since your last look" in first["error"]
@@ -301,7 +364,7 @@ def test_only_changed_elements_are_repeated(tmp_path):
         tmp_path, [("observe", {}), ("tap", {"x": 1, "y": 1})], Counting(f"<h>{rows}</h>")
     )
     text = results[1].content[0].text
-    assert "[4]  text='row three'" in text and "row 2" not in text
+    assert "[7]  text='row three'" in text and "Gone: [4]" in text and "row 2" not in text
 
 
 SYSTEM = '<node package="com.android.systemui" bounds="[0,{}][720,{}]">'
