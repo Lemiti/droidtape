@@ -14,6 +14,9 @@ Changes to the recording format and the Task Spec schema are versioned separatel
 - Changelog, issue templates, and pull request template.
 - Requirements for step boundaries (FR-REC-010) and action equivalence (FR-RPL-011).
 - Delivery order for v0.1, v0.2, and v1.0, and first device latency measurements.
+- MCP server (`droidtape serve`) that lets an agent see and operate one Android device and records each run.
+- `droidtape devices`, `runs`, and `show` commands.
+- ADR-0002 (Python) and ADR-0004 (device access).
 
 ### Changed
 

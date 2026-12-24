@@ -2,7 +2,7 @@
 
 **Record, replay, and regression-test AI agents that operate Android devices.**
 
-> ⚠️ **Status: pre-alpha.** Under active development. Nothing is usable yet, and APIs and file formats will change. Any package published under this name is a placeholder with no functionality.
+> ⚠️ **Status: pre-alpha.** Under active development. Recording works from source only, and APIs and file formats will change. Any package published under this name is a placeholder with no functionality.
 
 ## Why
 
@@ -34,11 +34,42 @@ See the [delivery order](docs/SRS.md#81-delivery-order) for details.
 
 ## Quick start
 
-Coming soon. Watch or star the repo to follow progress.
+There is no usable package release yet, so install from source. You need Python 3.11 or later.
+
+```bash
+git clone https://github.com/Lemiti/droidtape.git
+cd droidtape
+python3 -m venv .venv
+.venv/bin/pip install -e .
+.venv/bin/droidtape devices
+```
+
+Then add droidtape to your agent as an MCP server that runs this command, using absolute paths:
+
+```bash
+/path/to/droidtape/.venv/bin/droidtape serve --runs-dir /path/to/runs
+```
+
+For example, with Claude Code:
+
+```bash
+claude mcp add droidtape -- /path/to/droidtape/.venv/bin/droidtape serve --runs-dir /path/to/runs
+```
+
+Give your agent a task, then look at what it did:
+
+```bash
+.venv/bin/droidtape runs --runs-dir /path/to/runs
+.venv/bin/droidtape show RUN_ID --runs-dir /path/to/runs
+```
+
+On first use, droidtape copies a helper from the [uiautomator2](https://github.com/openatx/uiautomator2) project to `/data/local/tmp/u2.apk` on the device. It is not installed as an app. To remove it, run `adb shell rm /data/local/tmp/u2.apk`.
 
 ## Privacy note
 
 Recordings contain screenshots and UI content from your device and may include personal information. Recordings are ignored by git by default; never commit recordings from a real account.
+
+**Redaction is not available yet.** Recordings save the screen, UI text, and everything the agent types, including passwords. Use a test device and dummy accounts. `serve --no-screenshots` stops screenshots being saved, but not UI text or typed text.
 
 ## Documentation
 

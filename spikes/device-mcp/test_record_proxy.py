@@ -14,7 +14,8 @@ FAKE_SERVER = """
 import json, sys
 for line in sys.stdin:
     m = json.loads(line)
-    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"echo": m["params"]["name"]}}), flush=True)
+    result = {"echo": m["params"]["name"]}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}), flush=True)
 """
 
 

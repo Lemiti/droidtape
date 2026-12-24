@@ -36,8 +36,16 @@ If you would like to work on something sizeable, **open an issue first** so we c
 | `docs/SRS.md` | Requirements: the "what". Changes here go through pull requests like code. |
 | `docs/decisions/` | Architecture Decision Records (ADRs): the "why" behind design choices. |
 | `docs/open-questions.md` | Unresolved questions linked to requirement IDs. |
+| `src/droidtape/` | The Python package. |
+| `tests/` | Tests, using a simulated phone. |
+| `spikes/` | Throwaway experiments, not product code. |
 
-Source code layout and development setup instructions will be added here once the implementation language and structure are decided in an ADR.
+To set up for development, with Python 3.11 or later:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+```
 
 ## Reporting bugs
 
@@ -113,7 +121,12 @@ Requirements are in the SRS and design is in ADRs. Please keep the two separate:
 
 The automated test suite is intended to run **without a physical device or emulator**, using a simulated device, so that anyone (and CI) can run it. Do not write tests that require a phone to be plugged in unless they are clearly marked as optional hardware tests and skipped by default.
 
-Test commands will be documented here once the implementation language is decided.
+Run both before opening a pull request:
+
+```bash
+.venv/bin/pytest
+.venv/bin/ruff check .
+```
 
 ## Security issues
 

@@ -34,6 +34,7 @@ This file tracks unresolved questions about droidtape. It is the place to record
 | OI-14 | Package-name placeholders: which registries hold placeholder releases, and what is their maintenance plan (tokens, 2FA, ownership)? | ADR-0001 | Open | Keep README status and ADR consequences consistent with what is actually published. |
 | OI-15 | Is DCO sign-off the right contribution requirement, or is the license's contribution clause enough? | NFR-OSS-002 | Open | DCO is currently required in the README and `CONTRIBUTING.md`, and checked on pull requests by `.github/workflows/dco.yml`. Still to confirm: whether to keep the requirement. |
 | OI-16 | Method for obtaining structured UI information from the device, and its speed and reliability limits. | FR-DEV-003, FR-DEV-006, NFR-PERF-001 | Resolved | [ADR-0004](decisions/0004-device-access.md) selects a persistent on-device helper: about 0.18 s per capture, against 2.2 s for `uiautomator dump`. Reliability on other devices and screens is untested. |
+| OI-20 | Should actions wait for the screen to settle, or report whether it changed? | FR-DEV-004, FR-DEV-005 | Open | In the first real agent run, observing straight after a tap still showed the old screen. Tool descriptions now warn about this. |
 | OI-17 | Contact addresses for security reports and Code of Conduct enforcement. | NFR-OSS-002 | Resolved | Contact address set to leminegeso@gmail.com in `SECURITY.md` and `CODE_OF_CONDUCT.md`. |
 | OI-18 | Default tolerances for action equivalence in Observation Replay (tap distance, swipe direction and distance). | FR-RPL-011 | Open | Needs real recordings to calibrate. |
 | OI-19 | Build device access, or record through an existing Android MCP server as a proxy? | EI-AGT-001, FR-DEV-003, FR-DEV-004 | Resolved | Build one, see [ADR-0004](decisions/0004-device-access.md). A proxy worked with `android-mcp-server`, but could not capture its screenshots. Several servers exist, for example [Android-MCP](https://github.com/CursorTouch/Android-MCP) and [android-mcp-server](https://pypi.org/project/android-mcp-server/). Only the second was tried. |
@@ -76,6 +77,6 @@ Same phone, one method at a time. The first five rows were measured on the Setti
 | UI tree and screenshot: helper | 10 | 460 ms | 435-503 ms |
 | Home key: helper | 5 | 1,149 ms | 220-1,159 ms |
 
-Input takes about a second either way, so it is now the slowest part of a step. The helper may be waiting for the screen to settle; this is not confirmed.
+A follow-up measured other input through the helper: tap 222 ms (6 samples, 218-238 ms), an ignored key 120 ms (6 samples), and a 0.2 s swipe 807 ms (4 samples). So the Home key and swipes are slow, not input in general.
 
 The spike code is in `spikes/device-mcp/` and is not product code.
