@@ -5,8 +5,8 @@
 | Field | Value |
 |---|---|
 | Document ID | SRS-001 |
-| Version | 0.1 (Draft) |
-| Date | 2026-11-06 |
+| Version | 0.2 (Draft) |
+| Date | 2026-12-24 |
 | Status | Draft for implementation planning |
 | Product name | `droidtape` (**working title**, subject to change) |
 | License intent | Open source (Apache-2.0 proposed; see Open Issues) |
@@ -57,12 +57,13 @@ A developer can attach any compatible agent to a real Android device, capture ev
 **In scope for v1:**
 - Giving agents controlled access to an Android device.
 - Recording agent runs on that device.
-- Inspecting and replaying recorded runs (against recorded observations and against a live device).
-- Forking a recorded run from any step.
+- Inspecting recorded runs and replaying them against recorded observations.
 - Defining and executing repeatable regression tests with pass/fail reporting suitable for CI.
 - A command-line interface and a local web-based viewer.
 
-**Out of scope for v1:** see Section 6.
+**Deferred until users ask for them:** Action Replay on a live device, and forking. They remain specified below at C priority.
+
+**Out of scope for v1:** see Section 6. Delivery order is in Section 8.1.
 
 ### 1.5 Definitions, Acronyms, and Abbreviations
 
@@ -72,14 +73,14 @@ A developer can attach any compatible agent to a real Android device, capture ev
 | **Mobile-use agent** | An agent that accomplishes tasks by observing and operating a mobile device's user interface. |
 | **Target device** | The Android device (physical or emulated) the agent operates. |
 | **Run** | One complete attempt by an agent to perform one task, from start to end. |
-| **Step** | One observe-decide-act cycle within a run. |
+| **Step** | One observe-decide-act cycle within a run. Boundaries are defined by FR-REC-010. |
 | **Observation** | What the agent perceives at a step: screenshot, structured UI hierarchy, and basic device state. |
 | **Action** | An operation the agent performs on the device (e.g., tap, swipe, type). |
 | **Recording** | The persisted, complete record of a run. |
 | **Observation Replay** | Re-running an agent against the *recorded* observations of a prior run, without a live device. |
 | **Action Replay** | Re-executing a run's *recorded actions* on a live device and comparing resulting screens to the recording. |
 | **Fork** | A new run that reuses a prior run up to a chosen step and then diverges with a change. |
-| **Divergence** | The first point where behavior (agent action or screen state) differs from the recording. |
+| **Divergence** | The first point where behavior differs from the recording: an agent action that is not equivalent to the recorded one (FR-RPL-011), or a screen state outside tolerance (FR-RPL-006). |
 | **Task Spec** | A declarative definition of a task, its success criteria, and limits, used for regression testing. |
 | **Assertion** | A checkable condition on observed state or on the run's trajectory. |
 | **Attempt** | One run executed as part of a test. |
@@ -102,7 +103,7 @@ A developer can attach any compatible agent to a real Android device, capture ev
 
 ### 2.1 Product Perspective
 
-droidtape is a standalone, local-first developer tool. It sits between an agent and an Android device. It does not provide, host, or train agents or models; it observes, records, replays, and evaluates agents that others build. It is intended to work with many agents without requiring changes to their code beyond configuration.
+droidtape is a standalone, local-first developer tool. It sits between an agent and an Android device. It does not provide, host, or train agents or models; it observes, records, replays, and evaluates agents that others build. It is intended to work with many agents without requiring changes to their code beyond configuration, provided they can use the agent-facing interface (see A-6).
 
 ### 2.2 Product Functions (Summary)
 
@@ -110,8 +111,8 @@ droidtape is a standalone, local-first developer tool. It sits between an agent 
 2. **Agent integration:** let any compatible agent connect with minimal change.
 3. **Recording:** capture complete, structured recordings of runs.
 4. **Run management:** list, inspect, export, import, and delete recordings.
-5. **Replay:** step through recordings; Observation Replay; Action Replay; run comparison.
-6. **Fork:** branch a run from any step with a change.
+5. **Replay:** step through recordings; Observation Replay; run comparison; Action Replay (deferred).
+6. **Fork** (deferred): branch a run from any step with a change.
 7. **Regression testing:** define tasks, run them repeatedly, report results, gate CI.
 8. **Visualization:** a local web viewer for recordings, comparisons, and reports.
 9. **Safety and privacy:** action guardrails and redaction of sensitive content.
@@ -150,6 +151,8 @@ All users are assumed to be comfortable with a command line.
 - **A-3:** Apps under test are stateful and may change over time (content, layout, timing).
 - **A-4:** Some screens (e.g., games, custom-rendered or embedded web content) expose little or no structured UI information.
 - **A-5:** Model-call data (prompts, responses, token counts, cost) is known only to the agent/harness, not to the device.
+- **A-6:** The system sees only what crosses its agent-facing interface. Agents that drive the device through their own channel (e.g., calling `adb` directly) must be adapted before they can be recorded.
+- **A-7:** Replaying actions does not restore device state such as logins, server-side data, or notifications.
 
 ---
 
@@ -211,6 +214,7 @@ All users are assumed to be comfortable with a command line.
 | FR-DEV-007 | S | Actions shall be targetable by screen coordinates and by reference to an element from the current UI hierarchy. |
 | FR-DEV-008 | S | The user shall be able to configure a **safety policy** that allows or blocks specific actions and applications (e.g., block uninstalling apps, factory reset, or specified apps). Blocked requests shall be refused with a clear result and recorded. |
 | FR-DEV-009 | C | The system may support operating multiple devices concurrently. |
+| FR-DEV-010 | S | After an action, the system should wait, within a bounded time, for the screen to stop changing, and shall report and record whether it changed. |
 
 ### 4.2 Agent Integration (AGI)
 
@@ -235,6 +239,7 @@ All users are assumed to be comfortable with a command line.
 | FR-REC-007 | M | The system shall record whether each observation was degraded (see FR-DEV-006) and any actions refused by the safety policy (see FR-DEV-008). |
 | FR-REC-008 | S | The system shall compute and store per-run summary metrics: step count, total duration, and (where supplied under FR-AGI-004) token usage and cost. |
 | FR-REC-009 | S | Users shall be able to label runs with free-form tags. |
+| FR-REC-010 | M | The system shall derive step boundaries from agent requests: each requested action ends a step, and all observations since the previous action belong to that step. An action with no new observation shall be recorded as such. Observations after the last action shall form a final step with no action. |
 
 ### 4.4 Run Management (RUN)
 
@@ -253,24 +258,27 @@ All users are assumed to be comfortable with a command line.
 |---|---|---|
 | FR-RPL-001 | M | The user shall be able to step forward, step backward, and jump to any step of a recorded run, viewing the observation, action, result, and timing at that step. |
 | FR-RPL-002 | M | **Observation Replay:** the system shall serve a run's recorded observations to an agent, in recorded order, in place of a live device and through the same agent-facing interface, so agent behavior can be re-evaluated without a device. |
-| FR-RPL-003 | M | During Observation Replay, the system shall compare each action the agent issues with the recorded action at the same step, and shall detect and report the first divergence, including the step and the nature of the difference (different action type, target, or parameters). |
+| FR-RPL-003 | M | During Observation Replay, the system shall compare each action the agent issues with the recorded action at the same step using the equivalence rules in FR-RPL-011, and shall detect and report the first divergence, including the step and the nature of the difference (different action type, target, or parameters). |
 | FR-RPL-004 | M | On divergence during Observation Replay, the system shall by default stop and report. |
-| FR-RPL-005 | M | **Action Replay:** the system shall re-execute a run's recorded actions on a live target device and, after each step, compare the resulting screen state with the recorded state, reporting per-step differences. |
-| FR-RPL-006 | M | Action Replay comparison shall consider both visual appearance and UI structure, and shall allow configurable tolerances and ignore-regions (e.g., clock, battery, notifications) to avoid false differences. |
+| FR-RPL-005 | C | **Action Replay:** the system shall re-execute a run's recorded actions on a live target device and, after each step, compare the resulting screen state with the recorded state, reporting per-step differences. |
+| FR-RPL-006 | C | Action Replay comparison shall consider both visual appearance and UI structure, and shall allow configurable tolerances and ignore-regions (e.g., clock, battery, notifications) to avoid false differences. |
 | FR-RPL-007 | M | Replays shall never alter the original recording. Each replay shall produce a new, linked run record identifying its source run and replay type. |
 | FR-RPL-008 | M | Given the same recording and the same replay configuration, comparison results shall be deterministic. |
 | FR-RPL-009 | S | The user shall be able to compare two runs of the same task, highlighting the first divergence and differences in outcome, step count, duration, and cost. |
 | FR-RPL-010 | C | Observation Replay may support continuing after divergence under a user-selected policy. |
+| FR-RPL-011 | M | Two actions shall be equivalent when they have the same type and equivalent parameters. Targets are equivalent when they resolve to the same element in the recorded UI hierarchy or, if either resolves to no element, when their coordinates are within a configurable tolerance. Swipes shall be compared by direction and distance within configurable tolerances. Text, keys, and application identity shall match exactly by default. The report shall state which rule failed. |
 
 ### 4.6 Fork (FRK)
 
+Deferred: these requirements apply together if forking is taken up.
+
 | ID | Pri | Requirement |
 |---|---|---|
-| FR-FRK-001 | M | The user shall be able to create a new run derived from an existing run at a user-chosen step N, preserving steps before N. |
-| FR-FRK-002 | M | At the fork point the user shall be able to change at least one of: the task instruction, the agent/model configuration supplied to the harness, or the action taken at step N. |
-| FR-FRK-003 | M | Two fork modes shall be supported: **Observation fork** (earlier steps served from the recording, no device needed) and **Device fork** (device state re-established by replaying earlier recorded actions, then continuing live). |
-| FR-FRK-004 | M | A forked run shall record its parent run and fork step. |
-| FR-FRK-005 | S | The user shall be able to compare a forked run with its parent (see FR-RPL-009). |
+| FR-FRK-001 | C | The user shall be able to create a new run derived from an existing run at a user-chosen step N, preserving steps before N. |
+| FR-FRK-002 | C | At the fork point the user shall be able to change at least one of: the task instruction, the agent/model configuration supplied to the harness, or the action taken at step N. |
+| FR-FRK-003 | C | Two fork modes shall be supported: **Observation fork** (earlier steps served from the recording, no device needed) and **Device fork** (device state re-established by replaying earlier recorded actions, then continuing live). |
+| FR-FRK-004 | C | A forked run shall record its parent run and fork step. |
+| FR-FRK-005 | C | The user shall be able to compare a forked run with its parent (see FR-RPL-009). |
 
 ### 4.7 Regression Testing (TST)
 
@@ -327,7 +335,7 @@ All measurements are on the reference environment (Section 2.4) unless stated.
 
 | ID | Pri | Requirement |
 |---|---|---|
-| NFR-PERF-001 | M | The system shall add no more than 250 ms median latency to any observation or action, beyond the time taken by the device itself. |
+| NFR-PERF-001 | M | The system shall add no more than 250 ms median latency to any observation or action, beyond the time taken by the device itself. The deliberate wait in FR-DEV-010 is excluded. |
 | NFR-PERF-002 | M | Listing 1,000 recorded runs shall complete in under 2 seconds. |
 | NFR-PERF-003 | M | Opening a 500-step run in the viewer shall display the first step in under 3 seconds. |
 | NFR-PERF-004 | M | Commands that do not need a device shall start and respond within 1 second for simple operations. |
@@ -356,7 +364,7 @@ All measurements are on the reference environment (Section 2.4) unless stated.
 | ID | Pri | Requirement |
 |---|---|---|
 | NFR-POR-001 | M | Linux shall be fully supported. macOS should be supported (S). Windows may be supported (C). |
-| NFR-POR-002 | M | The system shall support physical devices and emulators running Android 10 (API level 29) or later (**proposed**; see Open Issues). |
+| NFR-POR-002 | M | The system shall support physical devices and emulators running Android 9 (API level 28) or later (**proposed**; see Open Issues). |
 | NFR-POR-003 | M | The system shall be installable with a single command from a public package registry and shall operate offline after installation. |
 | NFR-POR-004 | M | The system shall be verified against at least two distinct MCP-capable agent clients before each major release. |
 
@@ -405,7 +413,7 @@ The following are explicitly **not** required for v1.0:
 |---|---|---|
 | OI-1 | Final project name and conflict check against existing projects and registries. | All |
 | OI-2 | Final license selection (Apache-2.0 proposed). | NFR-OSS-001 |
-| OI-3 | Minimum supported Android version (API 29 proposed). | NFR-POR-002 |
+| OI-3 | Minimum supported Android version (API 28 proposed). | NFR-POR-002 |
 | OI-4 | Which two MCP-capable agent clients are the release verification targets. | NFR-POR-004 |
 | OI-5 | Default visual and structural comparison tolerances and default ignore-regions for Action Replay. | FR-RPL-006 |
 | OI-6 | Whether a numeric flakiness score is needed beyond the mixed-outcome indicator. | FR-TST-007 |
@@ -413,6 +421,10 @@ The following are explicitly **not** required for v1.0:
 | OI-8 | Validation of performance targets against real measurements; targets may be revised. | NFR-PERF-* |
 | OI-9 | Default redaction rules shipped with the product (e.g., password fields). | FR-REC-006 |
 | OI-10 | Handling of model-call data privacy (prompts/responses may contain sensitive content). | FR-AGI-004, FR-REC-006 |
+| OI-18 | Default tolerances for action equivalence in Observation Replay. | FR-RPL-011 |
+| OI-19 | Whether to build device access or record through an existing Android MCP server. | EI-AGT-001, FR-DEV-003, FR-DEV-004 |
+
+`docs/open-questions.md` is the full, current list.
 
 ---
 
@@ -424,14 +436,24 @@ v1.0 is releasable when **all [M] requirements** are met and the following scena
 |---|---|---|
 | AC-1 | On a clean machine, a new user installs the tool, connects a physical device and an MCP-capable agent, and records a first run within 15 minutes using only the quick start. | NFR-USA-001, NFR-POR-003, FR-AGI-001 |
 | AC-2 | Three reference tasks are recorded on a physical device; each recording is complete and viewable step-by-step in CLI and viewer. | FR-REC-001/002, FR-RPL-001, FR-UI-002 |
-| AC-3 | Observation Replay of a recorded run with no device attached reproduces the recorded observations to an agent and reports divergence correctly when the agent's action is altered. | FR-RPL-002/003/004 |
-| AC-4 | Action Replay on a live device reports no differences for an unchanged app and reports the correct step when the app state is deliberately altered. | FR-RPL-005/006 |
-| AC-5 | A run is forked at step N in both modes and the fork records its parent and fork step. | FR-FRK-001 to 004 |
+| AC-3 | Observation Replay of a recorded run with no device attached reproduces the recorded observations to an agent and reports divergence correctly when the agent's action is altered. An equivalent action (e.g., a tap elsewhere on the same element) is not reported. | FR-RPL-002/003/004/011 |
+| AC-4 | *Deferred, not required for v1.0.* Action Replay on a live device reports no differences for an unchanged app and reports the correct step when the app state is deliberately altered. | FR-RPL-005/006 |
+| AC-5 | *Deferred, not required for v1.0.* A run is forked at step N in both modes and the fork records its parent and fork step. | FR-FRK-001 to 004 |
 | AC-6 | A Task Spec executed for 10 attempts yields per-attempt outcomes, pass rate, flaky indicator, JSON and JUnit output, and correct exit statuses in CI for pass, threshold failure, and infrastructure error. | FR-TST-006 to 009 |
 | AC-7 | Killing the agent and the system mid-run, and unplugging the device mid-run, each leave a readable partial recording marked incomplete or errored. | FR-REC-003, NFR-REL-001/002 |
 | AC-8 | With redaction configured for a password field and a text pattern, neither appears in the persisted screenshots or UI hierarchy. | FR-REC-006 |
 | AC-9 | The full automated test suite passes in CI with no device or emulator attached. | NFR-OSS-004 |
 | AC-10 | The system makes no outbound network connections in a default recording session. | NFR-SEC-001 |
+
+### 8.1 Delivery Order
+
+| Release | Goal | Contents |
+|---|---|---|
+| **v0.1** | Show that a recording helps find a real agent bug faster. | One device; agent access through MCP; durable recording, including the option to disable screenshots; run listing; a simple viewer. For test devices and dummy accounts only, since full redaction comes later. |
+| **v0.2** | Show whether a change made an agent better or worse. | Task Specs, repeated attempts, pass rates, reports, and CI exit statuses; redaction (FR-REC-006). |
+| **v1.0** | Meet all [M] requirements. | Observation Replay and the remaining [M] requirements. |
+
+Work on v0.2 should start only after v0.1 has been tried with at least one real agent.
 
 ---
 
@@ -439,12 +461,12 @@ v1.0 is releasable when **all [M] requirements** are met and the following scena
 
 | Category | Must | Should | Could |
 |---|---|---|---|
-| Device access (DEV) | 6 | 2 | 1 |
+| Device access (DEV) | 6 | 3 | 1 |
 | Agent integration (AGI) | 3 | 2 | 0 |
-| Recording (REC) | 7 | 2 | 0 |
+| Recording (REC) | 8 | 2 | 0 |
 | Run management (RUN) | 3 | 3 | 0 |
-| Replay (RPL) | 8 | 1 | 1 |
-| Fork (FRK) | 4 | 1 | 0 |
+| Replay (RPL) | 7 | 1 | 3 |
+| Fork (FRK) | 0 | 0 | 5 |
 | Testing (TST) | 9 | 4 | 1 |
 | Visualization (UI) | 3 | 2 | 1 |
 | Configuration (CFG) | 2 | 1 | 0 |
@@ -459,3 +481,4 @@ v1.0 is releasable when **all [M] requirements** are met and the following scena
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-11-06 | Initial draft. |
+| 0.2 | 2026-12-24 | Deferred Action Replay and Fork to C. Added screen settling (FR-DEV-010), step boundaries (FR-REC-010), action equivalence (FR-RPL-011), assumptions A-6 and A-7, and delivery order (8.1). Proposed minimum Android version changed from API 29 to 28. |

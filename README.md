@@ -2,7 +2,7 @@
 
 **Record, replay, and regression-test AI agents that operate Android devices.**
 
-> ⚠️ **Status: pre-alpha.** Under active development. Nothing is usable yet, and APIs and file formats will change. Any package published under this name is a placeholder with no functionality.
+> ⚠️ **Status: pre-alpha.** Under active development. Recording works from source only, and APIs and file formats will change. Any package published under this name is a placeholder with no functionality.
 
 ## Why
 
@@ -13,11 +13,19 @@ droidtape gives you a "tape" of every agent run so you can inspect it, replay it
 ## What it will do
 
 - **Record**: capture each step of an agent run: screenshot, UI tree, the agent's action, latency, and cost.
-- **Replay**: feed a recorded run's observations back to your agent without a device, and detect the first point where the agent's behavior diverges. (Your agent may still call its model during replay.)
+- **Replay**: feed a recorded run's observations back to your agent without a device, and detect the first point where the agent's behavior meaningfully diverges. (Your agent may still call its model during replay.)
 - **Regression-test**: run a task N times on a device or emulator and compare pass rate, steps, and cost against a baseline, with CI-friendly output.
 - **Diff**: see exactly where two runs diverged.
 
-Agents are meant to connect through a standard agent-facing interface, so existing agents can be recorded without code changes.
+Agents connect through the Model Context Protocol (MCP), so MCP-capable agents can be recorded without code changes. Agents that call `adb` directly will need adapting.
+
+## Planned releases
+
+- **v0.1**: record an agent on one device and inspect the run in a simple viewer.
+- **v0.2**: run tasks repeatedly and compare pass rates.
+- **v1.0**: replay recorded observations without a device, plus the remaining required features.
+
+See the [delivery order](docs/SRS.md#81-delivery-order) for details.
 
 ## Requirements
 
@@ -26,11 +34,57 @@ Agents are meant to connect through a standard agent-facing interface, so existi
 
 ## Quick start
 
-Coming soon. Watch or star the repo to follow progress.
+There is no usable package release yet, so install from source. You need Python 3.11 or later.
+
+```bash
+git clone https://github.com/Lemiti/droidtape.git
+cd droidtape
+python3 -m venv .venv
+.venv/bin/pip install -e .
+.venv/bin/droidtape devices
+```
+
+Then add droidtape to your agent as an MCP server that runs this command, using absolute paths:
+
+```bash
+/path/to/droidtape/.venv/bin/droidtape serve --runs-dir /path/to/runs
+```
+
+For example, with Claude Code:
+
+```bash
+claude mcp add droidtape -- /path/to/droidtape/.venv/bin/droidtape serve --runs-dir /path/to/runs
+```
+
+Give your agent a task, then look at what it did:
+
+```bash
+.venv/bin/droidtape runs --runs-dir /path/to/runs
+.venv/bin/droidtape show RUN_ID --runs-dir /path/to/runs
+.venv/bin/droidtape view --runs-dir /path/to/runs
+```
+
+`view` prints a local web address where you can step through each run, with every tap marked on the screenshot. It works offline and only accepts connections from your computer.
+
+On first use, droidtape copies two files to `/data/local/tmp` on the device: `u2.apk`, a helper from the [uiautomator2](https://github.com/openatx/uiautomator2) project, and `droidtape-launcher.jar`, which starts it. Neither is installed as an app. To remove them, run `adb shell rm /data/local/tmp/u2.apk /data/local/tmp/droidtape-launcher.jar`.
+
+While it runs, the helper accepts connections only from the device itself, and only with a secret key that changes every session.
 
 ## Privacy note
 
 Recordings contain screenshots and UI content from your device and may include personal information. Recordings are ignored by git by default; never commit recordings from a real account.
+
+The status bar and notification pop-ups are hidden by default, because they name who sent you messages.
+
+**Limit which apps the agent can use.** By default it can use any app. Name the allowed ones with `serve --allow-app`, once per app, where `*` matches anything:
+
+```bash
+/path/to/droidtape/.venv/bin/droidtape serve --runs-dir /path/to/runs --allow-app 'com.android.settings*'
+```
+
+In other apps, actions are refused and the screen is neither shown to the agent nor saved. Only back, home, and launching an allowed app still work. An allowed app can still open another one, but the agent cannot see or use it. This does not limit what the agent does inside an allowed app.
+
+**Other redaction is not available yet.** Recordings save the rest of the screen, UI text, and everything the agent types, including passwords. Use a test device and dummy accounts. `serve --no-screenshots` stops screenshots being saved, but not UI text or typed text.
 
 ## Documentation
 
