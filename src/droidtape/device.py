@@ -77,6 +77,10 @@ class Element:
 
 class Device(Protocol):
     def info(self) -> DeviceInfo: ...
+    def keyboard(self) -> str:
+        """Return the package name of the on-screen keyboard, or an empty string."""
+        ...
+
     def screen_state(self) -> ScreenState: ...
     def screenshot(self) -> bytes:
         """Return the screen as JPEG."""
@@ -127,6 +131,11 @@ _INTERACTIVE = ("clickable", "long-clickable", "scrollable", "checkable")
 _STATES = (*_INTERACTIVE, "checked", "selected", "focused", "password")
 
 
+def parse_bounds(value: str) -> tuple[int, int, int, int] | None:
+    match = _BOUNDS.fullmatch(value)
+    return tuple(map(int, match.groups())) if match else None
+
+
 def parse_elements(xml: str | None) -> list[Element]:
     """Return the elements an agent could read or act on, numbered in document order."""
     if not xml:
@@ -137,10 +146,10 @@ def parse_elements(xml: str | None) -> list[Element]:
         return []
     elements = []
     for node in root.iter("node"):
-        match = _BOUNDS.fullmatch(node.get("bounds", ""))
-        if not match:
+        bounds = parse_bounds(node.get("bounds", ""))
+        if not bounds:
             continue
-        left, top, right, bottom = map(int, match.groups())
+        left, top, right, bottom = bounds
         text, description = node.get("text", ""), node.get("content-desc", "")
         interactive = any(node.get(s) == "true" for s in _INTERACTIVE)
         if right <= left or bottom <= top or not (text or description or interactive):
@@ -159,7 +168,7 @@ def parse_elements(xml: str | None) -> list[Element]:
                 text=text,
                 description=description,
                 resource_id=node.get("resource-id", ""),
-                bounds=(left, top, right, bottom),
+                bounds=bounds,
                 states=tuple(states),
                 label=label,
             )

@@ -76,6 +76,14 @@ Recordings contain screenshots and UI content from your device and may include p
 
 The status bar and notification pop-ups are hidden by default, because they name who sent you messages.
 
+**Limit which apps the agent can use.** By default it can use any app. Name the allowed ones with `serve --allow-app`, once per app, where `*` matches anything:
+
+```bash
+/path/to/droidtape/.venv/bin/droidtape serve --runs-dir /path/to/runs --allow-app 'com.android.settings*'
+```
+
+In other apps, actions are refused and the screen is neither shown to the agent nor saved. Only back, home, and launching an allowed app still work. An allowed app can still open another one, but the agent cannot see or use it. This does not limit what the agent does inside an allowed app.
+
 **Other redaction is not available yet.** Recordings save the rest of the screen, UI text, and everything the agent types, including passwords. Use a test device and dummy accounts. `serve --no-screenshots` stops screenshots being saved, but not UI text or typed text.
 
 ## Documentation

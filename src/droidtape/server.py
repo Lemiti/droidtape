@@ -21,6 +21,7 @@ from .device import (
     ScreenState,
     parse_elements,
 )
+from .policy import AppPolicy
 from .privacy import StatusBarFilter
 from .recording import Recorder
 from .settle import SettlePolicy, fingerprint, wait_until_settled
@@ -35,6 +36,7 @@ elements, then try again.
 Call observe when you need a screenshot, for example for content missing from the elements.
 Slow content may still be loading, so wait if something is missing.
 The status bar is normally hidden. Use press_key for back and home.
+You may be limited to certain apps. Other apps are hidden and cannot be used.
 """
 SAME_ELEMENTS = (
     "The elements and their refs are the same as before, so check that the action had an effect."
@@ -53,7 +55,12 @@ class Session:
         save_screenshots: bool,
         settle: SettlePolicy | None = None,
         include_status_bar: bool = False,
+        policy: AppPolicy | None = None,
     ):
+        self._policy = policy or AppPolicy()
+        self._keyboard = ""
+        self._withheld = False  # whether the latest screen was hidden from the agent
+        self._interrupted: Recorder | None = None  # the run a lost device cut short
         self._include_status_bar = include_status_bar
         self._status_bar = StatusBarFilter()
         self._seen: tuple | None = None  # fingerprint of the screen the agent last saw
@@ -73,11 +80,17 @@ class Session:
     def start_run(self, task: str, metadata: dict) -> str:
         with self._lock:
             self._end("aborted", reason="another run was started")
+            self._interrupted = None
             return self._start(task, metadata, implicit=False).run_id
 
     def end_run(self, outcome: str, summary: str | None) -> str:
         with self._lock:
             if self._run is None:
+                if self._interrupted is not None:
+                    raise ToolError(
+                        f"Run {self._interrupted.run_id} already ended, because the device "
+                        "disconnected."
+                    )
                 raise ToolError("No run is in progress.")
             run_id = self._run.run_id
             self._end("completed", outcome=outcome, reason=summary)
@@ -100,7 +113,7 @@ class Session:
                 screen, screenshot = self._look(run, device, started, tree, screenshot, shown=True)
             except DeviceError as e:
                 self._fail(e)
-            lines = [_describe_screen(screen), *(self._lines.values() if tree else [NO_TREE])]
+            lines = [_describe_screen(screen), *self._describe_elements(tree)]
             content: list = ["\n".join(lines)]
             if screenshot:
                 content.append(Image(data=screenshot, format="jpeg"))
@@ -110,7 +123,13 @@ class Session:
         """Record the screen and work out the refs of its elements."""
         self._seen = fingerprint(tree)
         self._screen = screen = device.screen_state()
-        if not self._include_status_bar:
+        blocked = screen.app if not self._policy.allows(screen.app) else (
+            self._policy.blocked_window(tree, self._keyboard)
+        )
+        self._withheld = bool(blocked)
+        if blocked:
+            tree = screenshot = None
+        elif not self._include_status_bar:
             tree, screenshot = self._status_bar.apply(
                 tree, screenshot, screen.width, screen.height
             )
@@ -118,9 +137,15 @@ class Session:
         self._lines = {ref: e.describe() for ref, e in self._elements.items()}
         run.observation(
             started=started, screen=vars(screen), screenshot=screenshot, tree=tree,
-            screenshot_shown=shown and screenshot is not None,
+            screenshot_shown=shown and screenshot is not None, withheld=self._withheld,
         )
         return screen, screenshot
+
+    def _describe_elements(self, tree: str | None) -> list[str]:
+        if self._withheld:
+            return [f"This screen is hidden, because only these apps are allowed: "
+                    f"{self._policy.describe()}. Press back or home, or launch an allowed app."]
+        return list(self._lines.values()) if tree else [NO_TREE]
 
     def _look_after_action(self, run, device, tree) -> str:
         """Record the screen an action led to, and describe what is new on it."""
@@ -135,8 +160,8 @@ class Session:
                 pass  # some apps block screenshots; the action itself still worked
         screen, _ = self._look(run, device, started, tree, screenshot, shown=False)
         after = self._lines
-        if tree is None:
-            return NO_TREE
+        if self._withheld or tree is None:
+            return "\n".join([_describe_screen(screen), *self._describe_elements(tree)])
         if after == before:
             return SAME_ELEMENTS
         new = [line for ref, line in after.items() if before.get(ref) != line]
@@ -192,19 +217,28 @@ class Session:
                 raise ToolError(str(e)) from e
             point = (x, y)
             return self._perform(
-                run, device, name, params, lambda d: getattr(d, name)(*point), target
+                run, device, name, params, lambda d: getattr(d, name)(*point), target, point
             )
 
-    def _perform(self, run, device, name, params, do, target: Element | None = None) -> str:
-        self._elements = None  # if the action fails, the screen may still have changed
+    def _perform(self, run, device, name, params, do, target: Element | None = None,
+                 point: tuple[int, int] | None = None) -> str:
         started = time.time()
         try:
             tree, in_place = device.ui_tree(), True
             if target is not None:
                 tree, in_place = self._wait_for_target(device, tree, target)
+            blocked = self._blocked_app(device, name, params, tree, point)
         except DeviceError as e:
             run.action(started=started, name=name, params=params, error=str(e))
             self._fail(e)
+        if blocked:
+            error = (f"{blocked} is not an allowed app. "
+                     f"Only these are: {self._policy.describe()}.")
+            run.action(started=started, name=name, params=params, error=error, blocked=True)
+            raise ToolError(
+                f"{name} was not done: {error} Press back or home, or launch an allowed app."
+            )
+        self._elements = None  # if the action fails, the screen may still have changed
         if not in_place:
             self._refuse(run, device, name, params, tree, target)
         try:
@@ -229,6 +263,19 @@ class Session:
         note = "The screen had changed since your last look. " if moved_on else ""
         return f"{name} succeeded. {note}{reaction}{now}"
 
+    def _blocked_app(self, device, name, params, tree, point) -> str | None:
+        """Return the app that rules this action out, if any."""
+        if not self._policy.allowed:
+            return None
+        if name == "launch_app":
+            return None if self._policy.allows(params["package"]) else params["package"]
+        if name == "press_key" and params["key"] in ("back", "home"):
+            return None  # always allowed, to leave an app that is not
+        front = device.screen_state().app
+        if not self._policy.allows(front):
+            return front or "An unknown app"
+        return self._policy.blocked_window(tree, self._keyboard, point)
+
     def _wait_for_target(self, device, tree, target: Element) -> tuple[str | None, bool]:
         """Check that the target is where the agent saw it, allowing for a brief flicker."""
         deadline = time.monotonic() + self._settle.reaction
@@ -251,22 +298,35 @@ class Session:
 
     def _record_screen_before(self, run, tree) -> None:
         screen = self._screen
-        if not self._include_status_bar:
+        if self._policy.blocked_window(tree, self._keyboard):
+            tree = None
+        elif not self._include_status_bar:
             tree, _ = self._status_bar.apply(tree, None, screen.width, screen.height)
         run.screen_before_action(screen=vars(screen), tree=tree)
 
     def _connect(self) -> Device:
         if self._device is None:
             try:
-                self._device = self._open_device()
+                device = self._open_device()
+                if self._policy.allowed:
+                    self._keyboard = device.keyboard()
+                self._device = device
             except DeviceError as e:
                 raise ToolError(str(e)) from e
         return self._device
 
     def _current_run(self) -> Recorder:
-        return self._run or self._start("", {}, implicit=True)
+        if self._run:
+            return self._run
+        if cut_short := self._interrupted:  # carry on with the same task
+            run = self._start(cut_short.task, cut_short.metadata, cut_short.implicit,
+                              continues=cut_short.run_id)
+            self._interrupted = None
+            return run
+        return self._start("", {}, implicit=True)
 
-    def _start(self, task: str, metadata: dict, implicit: bool) -> Recorder:
+    def _start(self, task: str, metadata: dict, implicit: bool,
+               continues: str | None = None) -> Recorder:
         self._run = Recorder(
             self._runs_dir,
             task=task,
@@ -275,6 +335,8 @@ class Session:
             metadata=metadata,
             save_screenshots=self._save_screenshots,
             status_bar_hidden=not self._include_status_bar,
+            allowed_apps=self._policy.allowed,
+            continues=continues,
         )
         self._run_is_implicit = implicit
         self._seen = None
@@ -288,6 +350,7 @@ class Session:
 
     def _fail(self, error: DeviceError):
         if isinstance(error, DeviceDisconnected):
+            self._interrupted = self._run or self._interrupted
             self._end("errored", reason=str(error))
             self._device = None
         raise ToolError(str(error)) from error

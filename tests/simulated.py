@@ -30,6 +30,7 @@ class SimulatedDevice:
         self.tree = tree
         self.calls = []
         self.connected = True
+        self.app = "com.example"
 
     def _do(self, *call):
         if not self.connected:
@@ -39,9 +40,12 @@ class SimulatedDevice:
     def info(self):
         return DeviceInfo("sim", "Simulated", "9", 28)
 
+    def keyboard(self):
+        return "keys"
+
     def screen_state(self):
         self._do("screen_state")
-        return ScreenState("com.example", 720, 1480, 0)
+        return ScreenState(self.app, 720, 1480, 0)
 
     def screenshot(self):
         return JPEG

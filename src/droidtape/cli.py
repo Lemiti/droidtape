@@ -25,6 +25,7 @@ def _devices(args) -> None:
 
 def _serve(args) -> None:
     from .android import AndroidDevice, list_devices, select_device
+    from .policy import AppPolicy
     from .server import Session, build_server
 
     session = Session(
@@ -32,6 +33,7 @@ def _serve(args) -> None:
         args.runs_dir.resolve(),
         save_screenshots=not args.no_screenshots,
         include_status_bar=args.include_status_bar,
+        policy=AppPolicy(args.allow_app),
     )
     try:
         build_server(session).run()
@@ -95,6 +97,10 @@ def _show(args) -> None:
     print(f"Status   {run['status']}" + (f" ({run['outcome']})" if run["outcome"] else ""))
     if run["reason"]:
         print(f"Note     {run['reason']}")
+    if run.get("continues"):
+        print(f"Follows  {run['continues']}, which was cut short")
+    if run.get("allowed_apps"):
+        print(f"Apps     only {', '.join(run['allowed_apps'])}")
     print(f"Device   {device['model']}, Android {device['android_version']}")
     print(f"Started  {datetime.fromtimestamp(run['started']):%Y-%m-%d %H:%M:%S}, "
           f"lasted {run['duration']:.1f} s\n")
@@ -102,6 +108,8 @@ def _show(args) -> None:
         seen = step["observations"][-1] if step["observations"] else None
         app = seen["screen"]["app"] if seen else "not observed"
         degraded = " [no UI tree]" if seen and seen["degraded"] else ""
+        if seen and seen.get("withheld"):
+            degraded = " [not allowed, content hidden]"
         no_change = step["settled"] and step["settled"]["changed"] is False
         note = "  (no lasting change)" if no_change else ""
         note += "  (screen had already changed)" if step["just_before"] else ""
@@ -132,6 +140,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = command("serve", _serve, "Run the MCP server an agent connects to, over stdio.",
                   "droidtape serve --runs-dir ~/droidtape-runs")
     sub.add_argument("--device", metavar="SERIAL", help="device to use if several are connected")
+    sub.add_argument("--allow-app", action="append", metavar="PACKAGE",
+                     help="limit the agent to this app; repeat for more, and * matches anything, "
+                          "for example 'com.android.settings*' (default: any app)")
     sub.add_argument("--no-screenshots", action="store_true",
                      help="do not save screenshots (UI text is still saved)")
     sub.add_argument("--include-status-bar", action="store_true",

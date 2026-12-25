@@ -30,10 +30,13 @@ class Recorder:
         metadata: dict | None = None,
         save_screenshots: bool = True,
         status_bar_hidden: bool = True,
+        allowed_apps: list[str] | None = None,
+        continues: str | None = None,
     ):
         self.run_id = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}"
         self.path = Path(runs_dir) / self.run_id
         self.save_screenshots = save_screenshots
+        self.task, self.metadata, self.implicit = task, metadata or {}, implicit
         self.ended = False
         self._files = 0
         runs_dir.mkdir(parents=True, exist_ok=True)
@@ -55,6 +58,8 @@ class Recorder:
             device=device,
             screenshots_saved=save_screenshots,
             status_bar_hidden=status_bar_hidden,
+            allowed_apps=allowed_apps or [],
+            continues=continues,
         )
 
     def observation(
@@ -65,8 +70,12 @@ class Recorder:
         screenshot: bytes | None,
         tree: str | None,
         screenshot_shown: bool,
+        withheld: bool = False,
     ) -> None:
-        """Record what was on screen, and whether the agent was given the screenshot."""
+        """Record what was on screen, and whether the agent was given the screenshot.
+
+        `withheld` means the app is not allowed, so its content was neither shown nor saved.
+        """
         self._files += 1
         saved = screenshot if self.save_screenshots else None
         self._write(
@@ -75,7 +84,8 @@ class Recorder:
             screen=screen,
             screenshot=self._save(f"screens/{self._files:05d}.jpg", saved),
             tree=self._save(f"trees/{self._files:05d}.xml", tree and tree.encode()),
-            degraded=tree is None,
+            degraded=tree is None and not withheld,
+            withheld=withheld,
             screenshot_shown=screenshot_shown,
         )
 
@@ -88,7 +98,8 @@ class Recorder:
             tree=self._save(f"trees/{self._files:05d}.xml", tree and tree.encode()),
         )
 
-    def action(self, *, started: float, name: str, params: dict, error: str | None = None) -> None:
+    def action(self, *, started: float, name: str, params: dict, error: str | None = None,
+               blocked: bool = False) -> None:
         self._write(
             "action",
             duration=time.time() - started,
@@ -96,6 +107,7 @@ class Recorder:
             params=params,
             ok=error is None,
             error=error,
+            blocked=blocked,
         )
 
     def settled(self, result: dict) -> None:

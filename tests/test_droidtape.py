@@ -16,6 +16,7 @@ from simulated import JPEG, SimulatedDevice
 from droidtape.android import select_device
 from droidtape.cli import main
 from droidtape.device import DeviceError, parse_elements
+from droidtape.policy import AppPolicy
 from droidtape.privacy import StatusBarFilter
 from droidtape.recording import list_runs, load_run
 from droidtape.server import Session, build_server
@@ -28,7 +29,9 @@ def drive(tmp_path, calls, device=None, close=True, **options):
     """Make tool calls as an MCP client; return the results and the recorded runs."""
     device = device or SimulatedDevice()
     save = options.get("save_screenshots", True)
-    session = Session(lambda: device, tmp_path / "runs", save, FAST)
+    session = Session(
+        lambda: device, tmp_path / "runs", save, FAST, policy=AppPolicy(options.get("apps"))
+    )
 
     async def go():
         results = []

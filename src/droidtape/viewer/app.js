@@ -68,7 +68,7 @@ function describe(action) {
 }
 
 function stepNote(step) {
-  if (step.action && !step.action.ok) return ["Failed", "bad"];
+  if (step.action && !step.action.ok) return [step.action.blocked ? "Blocked: app not allowed" : "Failed", "bad"];
   if (step.just_before) return ["Screen had already changed", ""];
   if (step.settled && step.settled.changed === false) return ["No lasting change", ""];
   if (step.observations.some((o) => o.degraded)) return ["No UI tree", ""];
@@ -116,6 +116,10 @@ function showRun() {
     el("div", {}, el("span", { class: statusClass(run) }, statusText(run)),
       ` · ${run.device.model}, Android ${run.device.android_version} · ${when(run.started)} · ${seconds(run.duration)}`),
     run.reason ? el("div", { class: "note" }, run.reason) : "",
+    run.continues ? el("div", { class: "note" }, "Continues ",
+      el("a", { href: `#${run.continues}` }, run.continues), ", which was cut short") : "",
+    run.allowed_apps && run.allowed_apps.length
+      ? el("div", { class: "note" }, `Limited to ${run.allowed_apps.join(", ")}`) : "",
     run.steps.length
       ? el("div", { class: "run" }, el("div", {},
         el("ol", { class: "steps", "aria-label": "Steps" }, ...steps),
@@ -190,14 +194,17 @@ function showStep() {
       alt: `Screen before step ${selected + 1}`,
     }), marks);
   } else {
-    screen.replaceChildren(el("p", { class: "note" }, seen
+    screen.replaceChildren(el("p", { class: "note" }, seen && seen.withheld
+      ? "This app was not allowed, so its screen was not shown to the agent or saved."
+      : seen
       ? "No screenshot was saved for this step."
       : "The agent did not look at the screen before this action."));
   }
   details.replaceChildren(facts(step, seen));
   if (!seen) return;
   if (!seen.tree) {
-    details.append(el("p", { class: "note" }, "The UI tree was not available on this screen."));
+    details.append(el("p", { class: "note" }, seen.withheld
+      ? "Its elements were hidden too." : "The UI tree was not available on this screen."));
     return;
   }
   const list = el("ul", { class: "elements", "aria-label": "Elements on screen" });

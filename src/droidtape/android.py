@@ -111,6 +111,12 @@ class AndroidDevice:
         return self._info
 
     @_device_call
+    def keyboard(self) -> str:
+        output = _adb("-s", self.serial, "shell", "settings get secure default_input_method")
+        package, separator, _ = output.strip().partition("/")
+        return package if separator else ""
+
+    @_device_call
     def screen_state(self) -> ScreenState:
         info = self._u2.info
         return ScreenState(

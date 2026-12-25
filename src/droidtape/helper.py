@@ -9,6 +9,7 @@ to one minor version.
 
 import logging
 import secrets
+import time
 from importlib.resources import files
 
 import adbutils
@@ -18,6 +19,7 @@ from uiautomator2.exceptions import LaunchUiAutomationError
 
 log = logging.getLogger(__name__)
 
+ATTEMPTS = 3  # the helper sometimes quits at startup, cause unknown (OI-26)
 LAUNCHER = "/data/local/tmp/droidtape-launcher.jar"
 
 
@@ -62,16 +64,17 @@ class PrivateDevice(uiautomator2.Device):
         self._setup_apk(dev)
         launcher = files(__package__).joinpath("assets/launcher.jar").read_bytes()
         dev.sync.push(launcher, LAUNCHER, mode=0o644, check=True)
-        for attempt in (1, 2):
+        for attempt in range(1, ATTEMPTS + 1):
             self._process = self._launch(dev)
             try:
                 return self._wait_ready(dev=dev)
             except LaunchUiAutomationError as e:
                 self._process.kill()
                 self._process = None
-                if attempt == 2:
+                if attempt == ATTEMPTS:
                     raise
-                log.warning("The on-device helper did not start, trying once more: %s", e)
+                log.warning("The on-device helper did not start, trying again: %s", e)
+                time.sleep(1)
 
     def _launch(self, dev) -> MockAdbProcess:
         # The key goes in the environment, which other apps on the device cannot read.
