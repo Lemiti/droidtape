@@ -118,6 +118,17 @@ def _show(args) -> None:
             print(f"     {path / seen['screenshot']}")
 
 
+def _compare(args) -> None:
+    from .compare import compare, render
+
+    for folder in (args.before, args.after):
+        if not folder.is_dir():
+            raise DeviceError(f"There is no folder {folder}.")
+    report = compare(args.before, args.after, expect_text=args.expect_text,
+                     exclude=args.exclude, any_task=args.any_task)
+    print(json.dumps(report, indent=2) if args.json else render(report))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="droidtape", description="Record AI agents that operate Android devices."
@@ -157,6 +168,20 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("run_id", metavar="RUN_ID")
     sub.add_argument("--json", action="store_true", help="print JSON")
     runs_dir(sub)
+
+    sub = command("compare", _compare,
+                  "Compare two folders of runs of one task: did the agent get better or worse?",
+                  "droidtape compare runs/before runs/after --expect-text '1,081'")
+    sub.add_argument("before", type=Path, metavar="BEFORE", help="folder of runs before the change")
+    sub.add_argument("after", type=Path, metavar="AFTER", help="folder of runs after the change")
+    sub.add_argument("--expect-text", metavar="TEXT",
+                     help="count a run as successful only if its last screen shows this text "
+                          "(default: believe the agent)")
+    sub.add_argument("--exclude", action="append", metavar="RUN_ID",
+                     help="leave out this run; repeat for more")
+    sub.add_argument("--any-task", action="store_true",
+                     help="compare even if the task is worded differently between runs")
+    sub.add_argument("--json", action="store_true", help="print JSON")
 
     sub = command("view", _view, "Browse recordings in a local web page.", "droidtape view")
     sub.add_argument("--port", type=int, default=8737, help="port to use (default: 8737)")

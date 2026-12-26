@@ -5,8 +5,8 @@
 | Field | Value |
 |---|---|
 | Document ID | SRS-001 |
-| Version | 0.2 (Draft) |
-| Date | 2026-12-24 |
+| Version | 0.3 (Draft) |
+| Date | 2026-12-25 |
 | Status | Draft for implementation planning |
 | Product name | `droidtape` (**working title**, subject to change) |
 | License intent | Open source (Apache-2.0 proposed; see Open Issues) |
@@ -455,6 +455,8 @@ v1.0 is releasable when **all [M] requirements** are met and the following scena
 
 Work on v0.2 should start only after v0.1 has been tried with at least one real agent.
 
+Run comparison (FR-RPL-009, except cost, and part of FR-TST-010) is delivered ahead of Task Specs, to learn whether developers find it useful. It compares folders of recorded runs.
+
 ---
 
 ## 9. Requirements Summary by Priority
@@ -482,3 +484,4 @@ Work on v0.2 should start only after v0.1 has been tried with at least one real 
 |---|---|---|
 | 0.1 | 2026-11-06 | Initial draft. |
 | 0.2 | 2026-12-24 | Deferred Action Replay and Fork to C. Added screen settling (FR-DEV-010), step boundaries (FR-REC-010), action equivalence (FR-RPL-011), assumptions A-6 and A-7, and delivery order (8.1). Proposed minimum Android version changed from API 29 to 28. |
+| 0.3 | 2026-12-25 | Moved run comparison ahead of Task Specs in the delivery order (8.1). |
