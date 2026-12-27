@@ -7,7 +7,7 @@ about the agent, such as those cut short by a disconnect, are left out but alway
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from math import comb, hypot
+from math import comb, hypot, sqrt
 from pathlib import Path
 from statistics import median
 
@@ -15,7 +15,7 @@ from .device import parse_elements
 from .recording import list_runs, load_run
 
 SIGNIFICANT = 0.05  # how unlikely a gap must be by chance before we call it real
-ENOUGH = 4  # with fewer successful runs each, even groups that do not overlap could be chance
+ENOUGH = 4  # successful runs needed in each group before their steps and time are compared
 NEARBY = 0.05  # taps this close, as a share of the screen width, count as the same place
 CALL_SCREENS = ("incallui", "com.google.android.dialer")
 
@@ -110,7 +110,7 @@ def compare(before: Path, after: Path, *, expect_text: str | None = None,
         "expect_text": expect_text,
         **sides,
         "verdict": _verdict(sides["before"], sides["after"]),
-        "effort": _effort(sides["before"], sides["after"]),
+        "effort": _effort(used["before"], used["after"]),
         "warnings": _warnings(used),
         "differences": [_first_difference(a, good) for a in bad] if good else [],
     }
@@ -126,6 +126,44 @@ def chance(wins_a: int, runs_a: int, wins_b: int, runs_b: int) -> float:
     seen = ways(wins_a)
     possible = range(max(0, wins - runs_b), min(runs_a, wins) + 1)
     return sum(w for w in map(ways, possible) if w <= seen) / comb(runs, wins)
+
+
+def rank_chance(a: list[float], b: list[float]) -> float:
+    """How often groups at least this far apart arise by luck (exact rank-sum test, two-sided).
+
+    It asks whether one group is usually higher, so one odd run does not decide the answer.
+    """
+    if len(a) > len(b):
+        a, b = b, a
+    everyone = a + b
+    # Twice the usual rank, so that tied values share a whole number.
+    ranks = [2 * sum(o < v for o in everyone) + everyone.count(v) + 1 for v in everyone]
+    # ways[k] counts the choices of k runs by their rank sum. Each count has its own fixed-width
+    # slot inside one large integer, which stays fast for hundreds of runs.
+    size = len(everyone) // 8 + 1
+    ways = [1] + [0] * len(a)
+    for rank in ranks:
+        for k in range(len(a), 0, -1):
+            ways[k] += ways[k - 1] << (8 * size * rank)
+    middle = len(a) * (len(everyone) + 1)
+    seen = abs(sum(ranks[:len(a)]) - middle)
+    counts = ways[-1].to_bytes(size * (2 * middle + 1), "little")
+    extreme = sum(int.from_bytes(counts[size * total:size * (total + 1)], "little")
+                  for total in range(2 * middle + 1) if abs(total - middle) >= seen)
+    return extreme / comb(len(everyone), len(a))
+
+
+def plausible_gap(wins_a: int, runs_a: int, wins_b: int, runs_b: int) -> tuple[float, float]:
+    """The range the true change in success rate probably lies in (Newcombe's 95% interval)."""
+
+    def rate(wins, runs):
+        z = 1.96
+        middle = (wins + z * z / 2) / (runs + z * z)
+        reach = z * sqrt(wins * (runs - wins) / runs + z * z / 4) / (runs + z * z)
+        return wins / runs, middle - reach, middle + reach
+
+    (a, low_a, high_a), (b, low_b, high_b) = rate(wins_a, runs_a), rate(wins_b, runs_b)
+    return b - a - hypot(b - low_b, high_a - a), b - a + hypot(high_b - b, a - low_a)
 
 
 def _attempt(path: Path, expect_text: str | None, exclude) -> Attempt:
@@ -280,22 +318,27 @@ def _verdict(before: dict, after: dict) -> dict:
     if chance(runs_a, runs_a, 0, runs_b) >= SIGNIFICANT:
         why = "there are too few runs for any result to be convincing."
     elif gap == 0:
-        why = "both succeeded equally often, though a small difference could be hidden."
+        low, high = plausible_gap(wins_a, runs_a, wins_b, runs_b)
+        return {"result": "no_difference_found", "chance": luck, "plausible_gap": [low, high],
+                "why": "both succeeded equally often."}
     else:
         why = f"a gap this size could be chance (p = {luck:.2g}). More runs may settle it."
     return {"result": "unclear", "chance": luck, "why": why}
 
 
-def _effort(before: dict, after: dict) -> list[dict]:
-    """Say where successful runs clearly took more or less: their ranges do not overlap."""
-    if min(before["succeeded"], after["succeeded"]) < ENOUGH:
+def _effort(before: list[Attempt], after: list[Attempt]) -> list[dict]:
+    """Say where successful runs usually took more or less, beyond what chance explains."""
+    before, after = ([a for a in group if a.success] for group in (before, after))
+    if min(len(before), len(after)) < ENOUGH:
         return []
     found = []
     for measure in ("steps", "duration"):
-        old, new = before[measure], after[measure]
-        if new["min"] > old["max"] or new["max"] < old["min"]:
-            found.append({"measure": measure,
-                          "after_took": "more" if new["min"] > old["max"] else "less"})
+        old, new = ([getattr(a, measure) for a in group] for group in (before, after))
+        luck = rank_chance(old, new)
+        if luck < SIGNIFICANT:
+            higher = sum((n > o) - (n < o) for n in new for o in old)
+            found.append({"measure": measure, "after_took": "more" if higher > 0 else "less",
+                          "chance": luck})
     return found
 
 
@@ -367,12 +410,20 @@ def render(report: dict) -> str:
     lines += ["", f"Success means: {source}.",
               "Steps and time are the median and range of successful runs."]
     verdict = report["verdict"]
-    name = {"better": "Better", "worse": "Worse", "unclear": "Can't tell"}[verdict["result"]]
+    name = {"better": "Better", "worse": "Worse", "unclear": "Can't tell",
+            "no_difference_found": "No difference found"}[verdict["result"]]
     lines += ["", f"Verdict   {name}: {verdict['why']}"]
+    if "plausible_gap" in verdict:
+        low, high = (abs(end) * 100 for end in verdict["plausible_gap"])
+        lines += ["          The true success rate after the change could still be up to",
+                  f"          {low:.0f} points lower or {high:.0f} points higher."]
     lines.append("          This covers success only, not steps or time.")
     for effort in report["effort"]:
-        what = {"steps": "steps", "duration": "time"}[effort["measure"]]
-        lines.append(f"          Successful after runs clearly took {effort['after_took']} {what}.")
+        took = {("steps", "more"): "more steps", ("steps", "less"): "fewer steps",
+                ("duration", "more"): "more time", ("duration", "less"): "less time",
+                }[effort["measure"], effort["after_took"]]
+        lines.append(f"          Successful after runs usually took {took} "
+                     f"(p = {effort['chance']:.2g}).")
     if report["warnings"]:
         lines += ["", "Warnings", *(f"  {w}" for w in report["warnings"])]
     if after["failed"]:

@@ -1,11 +1,12 @@
 import json
+from itertools import combinations
 
 import pytest
 from simulated import SimulatedDevice
 from test_droidtape import drive
 
 from droidtape.cli import main
-from droidtape.compare import Action, chance, compare
+from droidtape.compare import Action, chance, compare, plausible_gap, rank_chance
 from droidtape.recording import Recorder, list_runs
 
 DEVICE = {"serial": "sim", "model": "Simulated", "android_version": "9", "sdk": 28}
@@ -68,12 +69,38 @@ def test_chance_matches_known_values():
     assert chance(5, 5, 7, 7) == chance(0, 5, 0, 7) == 1
 
 
+@pytest.mark.parametrize("a, b", [
+    ([1, 2, 3, 4], [5, 6, 7, 8]), ([5, 5, 5, 6], [6, 6, 6, 6]), ([1, 9, 9], [2, 2, 3, 9, 9, 10]),
+    ([3, 3], [3, 3, 3]), ([8.5, 1.25, 7], [2.5, 2.5]),
+])
+def test_rank_chance_matches_trying_every_split(a, b):
+    def gap(chosen):
+        inside = [everyone[i] for i in chosen]
+        outside = [v for i, v in enumerate(everyone) if i not in chosen]
+        return abs(sum((x > y) - (x < y) for x in inside for y in outside))
+
+    everyone = a + b
+    splits = list(combinations(range(len(everyone)), len(a)))
+    expected = sum(gap(s) >= gap(range(len(a))) for s in splits) / len(splits)
+    assert rank_chance(a, b) == pytest.approx(expected)
+    assert rank_chance(b, a) == pytest.approx(expected)
+
+
+def test_plausible_gap_matches_known_values():
+    # The first is a published example: Newcombe (1998), 56/70 against 48/80.
+    assert plausible_gap(48, 80, 56, 70) == pytest.approx((0.0524, 0.3339), abs=1e-4)
+    assert plausible_gap(0, 10, 10, 10) == pytest.approx((0.6075, 1.0), abs=1e-4)
+    assert plausible_gap(10, 10, 10, 10) == pytest.approx((-0.2775, 0.2775), abs=1e-4)
+
+
 @pytest.mark.parametrize("counts, result, why", [
     ((5, 0, 0, 5), "worse", "unusual by chance"),
     ((0, 5, 5, 0), "better", "unusual by chance"),
     ((3, 0, 0, 3), "unclear", "too few runs"),
     ((4, 1, 2, 3), "unclear", "could be chance"),
-    ((4, 0, 4, 0), "unclear", "equally often"),
+    ((4, 0, 4, 0), "no_difference_found", "equally often"),
+    ((2, 2, 2, 2), "no_difference_found", "equally often"),
+    ((3, 0, 3, 0), "unclear", "too few runs"),
 ])
 def test_verdict(folders, counts, result, why):
     fill(folders, *counts)
@@ -181,10 +208,27 @@ def test_reports_clear_differences_in_steps(folders, capsys, runs, before, after
     assert main(["compare", *map(str, folders)]) == 0
     text = capsys.readouterr().out
     assert "covers success only" in text
-    assert (f"clearly took {expected} steps" in text) == bool(expected)
+    wording = {"more": "usually took more steps", "less": "usually took fewer steps"}
+    assert [e for e, words in wording.items() if words in text] == steps
 
 
-def test_overlapping_steps_are_not_a_clear_difference(folders):
+def test_equal_success_says_how_far_apart_the_groups_could_be(folders, capsys):
+    fill(folders, 10, 0, 10, 0)
+    assert main(["compare", *map(str, folders)]) == 0
+    text = capsys.readouterr().out
+    assert "Verdict   No difference found" in text
+    assert "28 points lower or 28 points higher" in text
+
+
+def test_reports_usual_difference_in_steps_even_if_some_runs_overlap(folders):
+    for extra in (0, 0, 1, 2, 3, 4, 5, 6):  # ranges overlap, as in a real Haiku and Sonnet trial
+        record(folders[0], "4" * extra + RIGHT)
+        record(folders[1])
+    [steps] = [e for e in compare(*folders)["effort"] if e["measure"] == "steps"]
+    assert steps["after_took"] == "less" and steps["chance"] < 0.05
+
+
+def test_small_difference_in_steps_is_not_reported(folders):
     for keys in ("47x=", "47x=", "47x=", "4477x="):
         record(folders[0], keys)
         record(folders[1], "4477x=")
