@@ -25,6 +25,7 @@ Changes to the recording format and the Task Spec schema are versioned separatel
 - `serve --allow-app` limits which apps an agent can see and use (part of FR-DEV-008).
 - After a disconnect, the next recording keeps the task and links to the one that was cut short.
 - `droidtape view`, a local web viewer for recordings.
+- `droidtape compare`, which says whether a group of runs is better or worse than another, or that it cannot tell (FR-RPL-009, and part of FR-TST-010).
 - `droidtape devices`, `runs`, and `show` commands.
 - ADR-0002 (Python) and ADR-0004 (device access).
 
