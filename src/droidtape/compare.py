@@ -4,6 +4,7 @@ The answer is often "can't tell", because agents vary from run to run. Runs that
 about the agent, such as those cut short by a disconnect, are left out but always listed.
 """
 
+import functools
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -17,6 +18,12 @@ from .recording import list_runs, load_run
 SIGNIFICANT = 0.05  # how unlikely a gap must be by chance before we call it real
 ENOUGH = 4  # successful runs needed in each group before their steps and time are compared
 NEARBY = 0.05  # taps this close, as a share of the screen width, count as the same place
+REPEAT = 5  # actions in a row that must recur before they count as repeated work
+SHOWN = 12  # most struggles listed in the text report; --json has them all
+STRUGGLES = {"failed": "Failed", "cleared": "Cleared", "repeated": "Repeated"}
+# Clear and delete keys, by resource ID (the same in every language) or by label.
+ERASER_ID = re.compile(r"(?:^|_)(?:clear|del|delete|backspace|erase)(?:_|$)", re.IGNORECASE)
+ERASER_LABEL = re.compile(r"C|AC|CE|⌫|clear|delete|backspace", re.IGNORECASE)
 CALL_SCREENS = ("incallui", "com.google.android.dialer")
 
 
@@ -68,6 +75,7 @@ class Attempt:
     steps: int = 0
     duration: float = 0
     actions: list[Action] = field(default_factory=list)
+    struggles: list[dict] = field(default_factory=list)
     device: str = ""
     apps: str = ""
     model: str = ""
@@ -176,6 +184,7 @@ def _attempt(path: Path, expect_text: str | None, exclude) -> Attempt:
         attempt.apps = ", ".join(sorted(run.get("allowed_apps") or [])) or "any app"
         attempt.model = run["metadata"].get("model") or ""
         attempt.actions = _actions(path, run)
+        attempt.struggles = _struggles(path, run, attempt.actions)
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         attempt.left_out = "the recording cannot be read"
         return attempt
@@ -280,6 +289,93 @@ def _actions(path: Path, run: dict) -> list[Action]:
     return actions
 
 
+def _struggles(path: Path, run: dict, actions: list[Action]) -> list[dict]:
+    """Return signs of trouble in a run, whether or not it succeeded in the end."""
+    found = []
+    for number, step in enumerate(run["steps"], 1):
+        event = step["action"]
+        if event and not event["ok"] and not event.get("blocked"):
+            found.append({"kind": "failed", "step": number,
+                          "what": f"{event['name']} failed: {event['error']}"})
+    found += _cleared(path, run) + _repeated(actions)
+    return sorted(found, key=lambda s: s["step"])
+
+
+def _cleared(path: Path, run: dict) -> list[dict]:
+    """Find where the agent erased something it had entered itself.
+
+    Clearing what an app had already filled in is routine, so that does not count.
+    """
+    @functools.cache
+    def active_field(tree: str | None) -> tuple[tuple, str] | None:
+        return _active_field(_tree(path, {"tree": tree}))
+
+    found, entered = [], False
+    name, text = None, ""
+    for number, step in enumerate(run["steps"], 1):
+        looks = step["observations"]
+        before = active_field(looks[-1]["tree"]) if looks else None
+        if before is None or before[0] != name:
+            entered = False  # another field, or another screen
+        name, text = before or (None, "")
+        following = run["steps"][number]["observations"] if number < len(run["steps"]) else []
+        after = active_field(following[0]["tree"]) if following else None
+        event = step["action"]
+        if not (before and after and event and event["ok"] and after[0] == name):
+            continue
+        old, new = _bare(text), _bare(after[1])
+        if old == new:
+            continue
+        if len(new) > len(old) and old in new:
+            entered = True
+        elif old not in new:
+            if entered and _is_eraser(event["params"].get("element")):
+                found.append({"kind": "cleared", "step": number, "what": f"cleared {text!r}"})
+            entered = False
+    return found
+
+
+def _active_field(tree: str | None) -> tuple[tuple, str] | None:
+    fields = [e for e in parse_elements(tree)
+              if e.type == "EditText" and "focused" in e.states]
+    return ((fields[0].resource_id, fields[0].bounds[:2]), fields[0].text) if fields else None
+
+
+def _bare(text: str) -> str:
+    """Drop separators that move as a number grows."""
+    return re.sub(r"[\s,.](?=\d{3}(?!\d))", "", text)
+
+
+def _is_eraser(element: dict | None) -> bool:
+    if not element:
+        return False
+    return bool(ERASER_ID.search(element["resource_id"].rsplit("/", 1)[-1])
+                or any(ERASER_LABEL.fullmatch(element[k]) for k in ("text", "description")))
+
+
+def _repeated(actions: list[Action]) -> list[dict]:
+    """Find stretches of actions the agent had already done earlier in the run."""
+    found, at = [], 0
+    while at < len(actions):
+        longest = 0
+        for earlier in range(at):
+            length = 0
+            while (earlier + length < at and at + length < len(actions)
+                   and actions[at + length].is_same(actions[earlier + length])):
+                length += 1
+            longest = max(longest, length)
+        stretch = actions[at:at + longest]
+        # Scrolling on and on is not repeated work.
+        if longest >= REPEAT and len({a.describe() for a in stretch}) > 2:
+            found.append({"kind": "repeated", "step": stretch[0].step,
+                          "what": f"repeated {longest} earlier actions, from "
+                                  f"{stretch[0].describe()} to {stretch[-1].describe()}"})
+            at += longest
+        else:
+            at += 1
+    return found
+
+
 def _element_at(tree: str | None, point: tuple[int, int]) -> dict | None:
     x, y = point
     under = [e for e in parse_elements(tree)
@@ -316,6 +412,11 @@ def _summary(folder: Path, group: list[Attempt], used: list[Attempt]) -> dict:
         "steps": spread([a.steps for a in wins]) if wins else None,
         "duration": spread([a.duration for a in wins]) if wins else None,
         "failed": [a.run_id for a in used if not a.success],
+        "struggles": {kind: {
+            "count": sum(s["kind"] == kind for a in used for s in a.struggles),
+            "runs": sum(any(s["kind"] == kind for s in a.struggles) for a in used),
+        } for kind in STRUGGLES},
+        "struggled": [{"run_id": a.run_id, **s} for a in used for s in a.struggles],
         "left_out": [{"run_id": a.run_id, "why": a.left_out} for a in group if a.left_out],
         "notes": [{"run_id": a.run_id, "note": n} for a in used for n in a.notes],
     }
@@ -421,12 +522,16 @@ def render(report: dict) -> str:
     row("Success", lambda side: f"{side['succeeded']} of {side['counted']}")
     row("Steps", spread("steps"))
     row("Time", spread("duration", " s"))
+    for kind, title in STRUGGLES.items():
+        row(title, lambda side, kind=kind: _times(side["struggles"][kind]))
     row("Left out", lambda side: str(len(side["left_out"])))
     source = (f"{report['expect_text']!r} was on the last screen"
               if report["success_from"] == "screen"
               else "reported by the agent, not checked (see --expect-text)")
     lines += ["", f"Success means: {source}.",
-              "Steps and time are the median and range of successful runs."]
+              "Steps and time are the median and range of successful runs.",
+              "Failed actions, cleared entries, and repeated work are counted in all runs, and are",
+              "not tested for chance."]
     verdict = report["verdict"]
     name = {"better": "Better", "worse": "Worse", "unclear": "Can't tell",
             "no_difference_found": "No difference found"}[verdict["result"]]
@@ -447,6 +552,7 @@ def render(report: dict) -> str:
     if after["failed"]:
         lines += ["", "Where failed after runs first differed from a similar successful before run",
                   *_describe_differences(report["differences"])]
+    lines += _describe_struggles({"before": before["struggled"], "after": after["struggled"]})
     for title, key, text in (("Check these runs", "notes", "note"),
                              ("Left out", "left_out", "why")):
         items = [f"  {name:7} {i['run_id']}  {i[text]}"
@@ -454,6 +560,24 @@ def render(report: dict) -> str:
         if items:
             lines += ["", title, *items]
     return "\n".join(lines)
+
+
+def _times(struggle: dict) -> str:
+    count, runs = struggle["count"], struggle["runs"]
+    return f"{count} (in {runs} run{'s' * (runs != 1)})" if count else "0"
+
+
+def _describe_struggles(sides: dict[str, list[dict]]) -> list[str]:
+    everything = [(side, s) for side, struggles in sides.items() for s in struggles]
+    if not everything:
+        return []
+    lines = ["", "Where agents struggled (see `droidtape show` for the steps)"]
+    for side, s in everything[:SHOWN]:
+        what = s["what"] if len(s["what"]) <= 90 else s["what"][:87] + "..."
+        lines.append(f"  {side:7} {s['run_id']}  step {s['step']}: {what}")
+    if len(everything) > SHOWN:
+        lines.append(f"  and {len(everything) - SHOWN} more; use --json to see them all")
+    return lines
 
 
 def _describe_differences(differences: list[dict]) -> list[str]:

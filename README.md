@@ -80,6 +80,14 @@ Record several runs of the same task into one folder, change your prompt or mode
 
 It reports the success rate, steps, and time of each group, where failed runs first went a different way, and a verdict: better, worse, no difference found, or can't tell. "No difference found" means both groups succeeded equally often, not that they are proven equal, so it also says how far apart they could still be. The verdict covers success only; if one group usually took more steps or time, that is pointed out separately.
 
+Two versions can succeed equally often while one struggles more. So `compare` also counts, and lists by step:
+
+- **Failed:** actions that did not work. Actions refused by `--allow-app` are not included.
+- **Cleared:** times the agent erased something it had typed. It recognizes common clear and delete keys, so it can miss some.
+- **Repeated:** stretches of 5 or more actions the agent had already done in the same run.
+
+These are clues, not proof of a mistake: some tasks need repeated work, and a phone can also get in the way.
+
 Small groups only reveal a collapse. This is how often `compare` would notice a real drop in success:
 
 | Real drop | 10 runs each | 30 runs each | 80 runs each |

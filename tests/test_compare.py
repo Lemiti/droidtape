@@ -296,3 +296,66 @@ def test_going_home_at_the_end_does_not_hide_the_result(tmp_path):
     report = compare(runs["before"], runs["after"], expect_text="1,081")
     assert report["before"]["succeeded"] == report["after"]["succeeded"] == 1
     assert compare(runs["before"], runs["back"], expect_text="1,081")["after"]["succeeded"] == 0
+
+
+FIELD = ('<node class="EditText" text="{}" resource-id="app:id/{}" clickable="true" focused="true"'
+         ' bounds="[0,0][9,9]"/>')
+
+
+def type_in(folder, *moves, field="input", start=""):
+    """Record a run from pairs of a key and the text it leaves in the field."""
+    run = Recorder(folder, task="t", device=DEVICE)
+
+    def look(text, name=field):
+        run.observation(started=0, screen={"app": "calc", "width": 720}, screenshot=None,
+                        tree=f"<h>{FIELD.format(text, name)}</h>", screenshot_shown=False)
+
+    look(start)
+    for key, text, *other in moves:
+        element = {"type": "B", "text": key, "description": "", "label": "",
+                   "resource_id": "app:id/bt_clear" if key == "Effacer" else "app:id/key"}
+        run.action(started=0, name="tap", params={"element": element, "x": 1, "y": 1})
+        look(text, *other)
+    run.end("completed", outcome="success")
+
+
+@pytest.mark.parametrize("start, moves, cleared", [
+    ("1", [("C", ""), ("5", "5")], []),  # the app filled in the 1
+    ("1", [("7", "71"), ("C", ""), ("5", "5")], ["71"]),
+    ("", [("2", "2"), ("8", "28"), ("Effacer", ""), ("2", "2")], ["28"]),
+    ("", [("1", "108"), ("1", "1,081"), ("Backspace", "108"), ("Backspace", "10")], ["1,081"]),
+    ("", [("h", "hi"), ("Send", "")], []),  # sending a message empties the field too
+    ("", [("3", "3"), ("=", "9"), ("C", "")], []),  # a result, not something it typed
+    ("", [("5", "5"), ("Next", "1", "other"), ("C", "", "other")], []),
+])
+def test_counts_only_entries_the_agent_typed_and_erased(folders, start, moves, cleared):
+    type_in(folders[0], ("5", "5"))
+    type_in(folders[1], *moves, start=start)
+    report = compare(*folders)
+    assert [s["what"] for s in report["after"]["struggled"]] == [f"cleared {t!r}" for t in cleared]
+    assert report["before"]["struggles"]["cleared"] == {"count": 0, "runs": 0}
+
+
+def test_counts_repeated_work_but_not_scrolling(folders, tmp_path):
+    record(folders[0], "4" * 12 + "7x=")
+    record(folders[1], "47x+=" + "7" + "47x+=")
+    record(folders[1], "47x=47x=")  # too short to tell from a routine
+    report = compare(*folders)
+    assert not report["before"]["struggled"]
+    [again] = report["after"]["struggled"]
+    assert (again["kind"], again["step"]) == ("repeated", 7)
+    assert "repeated 5 earlier actions, from tap '4' to tap '='" in again["what"]
+
+
+def test_failed_actions_are_counted_and_listed(folders, capsys):
+    record(folders[0])
+    for blocked in (True, False):
+        run = Recorder(folders[1], task="Multiply 47 by 23", device=DEVICE)
+        for _ in range(15):
+            run.action(started=0, name="tap", params={"element": 4, "x": None, "y": None},
+                       error="gone", blocked=blocked)
+        run.end("completed", outcome="success")
+    assert main(["compare", *map(str, folders)]) == 0
+    out = capsys.readouterr().out
+    assert "Failed    0                     15 (in 1 run)" in out
+    assert "step 1: tap failed: gone" in out and "and 3 more" in out

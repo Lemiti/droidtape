@@ -26,6 +26,7 @@ Changes to the recording format and the Task Spec schema are versioned separatel
 - After a disconnect, the next recording keeps the task and links to the one that was cut short.
 - `droidtape view`, a local web viewer for recordings.
 - `droidtape compare`, which says whether a group of runs is better or worse than another, or that it cannot tell (FR-RPL-009, and part of FR-TST-010).
+- `compare` counts failed actions, cleared entries, and repeated work, and lists where they happened.
 - `droidtape devices`, `runs`, and `show` commands.
 - ADR-0002 (Python) and ADR-0004 (device access).
 
