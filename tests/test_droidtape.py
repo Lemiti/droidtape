@@ -11,7 +11,7 @@ import anyio
 import pytest
 from mcp import Client
 from PIL import Image
-from simulated import JPEG, SimulatedDevice
+from simulated import JPEG, SimulatedDevice, white_screen
 
 from droidtape.android import select_device
 from droidtape.cli import main
@@ -324,6 +324,59 @@ def test_moved_element_is_not_tapped(tmp_path):
             assert "UI tree unavailable" in refused.content[0].text and not taps
         else:
             assert not retried.is_error and len(taps) == 1
+
+
+def page(bounds, *texts, button="OK"):
+    rows = "".join(f'<node text="{t}" bounds="[30,{900 + 50 * i}][690,{950 + 50 * i}]"/>'
+                   for i, t in enumerate(texts))
+    return (f'<h><node package="com.example" bounds="{bounds}">{rows}'
+            f'<node text="Cancel" clickable="true" bounds="[30,1300][300,1400]"/>'
+            f'<node text="{button}" clickable="true" bounds="[400,1300][690,1400]"/></node></h>')
+
+
+@pytest.mark.parametrize("first, second", [
+    (page("[24,880][696,1456]", "Discard draft?"), page("[24,880][696,1456]", "Delete ALL?")),
+    (page("[0,0][720,1480]", "Step 1", "Name", "Age"),
+     page("[0,0][720,1480]", "Step 2", "Card", "Date")),
+])
+@pytest.mark.parametrize("seen_by_agent", [True, False])
+def test_queued_tap_does_not_carry_over_to_another_dialog_or_page(
+        tmp_path, first, second, seen_by_agent):
+    class Dialogs(SimulatedDevice):
+        def tap(self, x, y):
+            super().tap(x, y)
+            self.tree = second
+
+    device = Dialogs(first)
+    ok = first.count("text=")
+    change = [("tap", {"element": ok})] if seen_by_agent else [
+        lambda: setattr(device, "tree", second)]
+    results, _ = drive(tmp_path, [("observe", {}), *change, ("tap", {"element": ok})], device)
+    assert results[-1].is_error
+    assert len([c for c in device.calls if c[0] == "tap"]) == seen_by_agent
+
+
+@pytest.mark.parametrize("appears_at, shown", [((1,), True), (range(99), False)])
+def test_popup_during_a_screenshot_is_not_shown(tmp_path, appears_at, shown):
+    """The pop-up is there only while the screenshot is taken and just after."""
+    app = '<node package="com.example" text="mine" bounds="[0,0][720,1480]"/>'
+    popup = '<node package="com.android.systemui" text="private message" bounds="[0,{}][720,300]"/>'
+
+    class Popup(SimulatedDevice):
+        shots = 0
+
+        def screenshot(self):
+            self.shots += 1
+            arrived = self.shots in appears_at
+            self.tree = f"<h>{app}{popup.format(self.shots) if arrived else ''}</h>"
+            return white_screen(72, 148) if not arrived else b"private"
+
+    results, _ = drive(tmp_path, [("observe", {})], Popup(f"<h>{app}</h>"))
+    content = results[0].content
+    assert any(c.type == "image" for c in content) == shown
+    assert ("Screenshot left out" in content[-1].text) if not shown else True
+    saved = [p.read_bytes() for p in (tmp_path / "runs").rglob("*.jpg")]
+    assert len(saved) == shown and b"private" not in saved
 
 
 def test_flicker_before_a_tap_is_waited_out(tmp_path):

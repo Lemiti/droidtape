@@ -2,7 +2,8 @@
 
 import re
 import xml.etree.ElementTree as ET
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, replace
 from typing import Protocol
 
@@ -43,6 +44,7 @@ class Element:
     bounds: tuple[int, int, int, int]
     states: tuple[str, ...]
     label: str = ""  # text inside a clickable element that has none of its own
+    context: str = ""  # its app and, in a dialog, what the dialog says
 
     @property
     def center(self) -> tuple[int, int]:
@@ -56,10 +58,12 @@ class Element:
     @property
     def identity(self) -> tuple:
         return (self.type, self.text, self.description, self.resource_id, self.bounds,
-                self.label, "checked" in self.states)
+                self.label, "checked" in self.states, self.context)
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        fields = asdict(self)
+        del fields["context"]  # only used to tell elements apart
+        return fields
 
     def describe(self) -> str:
         parts = [f"[{self.ref}]", self.type]
@@ -98,6 +102,15 @@ class Device(Protocol):
     def launch_app(self, package: str) -> None: ...
 
 
+def is_same_screen(old: Iterable[Element], new: Iterable[Element]) -> bool:
+    """Whether at least half of the smaller screen is also on the other one.
+
+    "Next" may sit in the same place on two pages without being the same button.
+    """
+    before, after = Counter(e.identity for e in old), Counter(e.identity for e in new)
+    return 2 * (before & after).total() >= min(before.total(), after.total())
+
+
 class RefKeeper:
     """Gives elements refs that stay theirs from look to look and are never reused.
 
@@ -111,7 +124,7 @@ class RefKeeper:
 
     def assign(self, elements: list[Element]) -> list[Element]:
         known = defaultdict(deque)
-        for element in self._last:
+        for element in self._last if is_same_screen(self._last, elements) else ():
             known[element.identity].append(element.ref)
         assigned = []
         for element in elements:
@@ -128,6 +141,7 @@ class RefKeeper:
 
 _BOUNDS = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
 _INTERACTIVE = ("clickable", "long-clickable", "scrollable", "checkable")
+_DIALOG = 0.8  # app windows shorter than this share of the screen are dialogs
 _STATES = (*_INTERACTIVE, "checked", "selected", "focused", "password")
 
 
@@ -136,8 +150,30 @@ def parse_bounds(value: str) -> tuple[int, int, int, int] | None:
     return tuple(map(int, match.groups())) if match else None
 
 
-def parse_elements(xml: str | None) -> list[Element]:
-    """Return the elements an agent could read or act on, numbered in document order."""
+def windows(xml: str | None) -> list[tuple[str, str]] | None:
+    """Return the package and bounds of each window, or None if they cannot be read."""
+    try:
+        return [(w.get("package", ""), w.get("bounds", "")) for w in ET.fromstring(xml or "")]
+    except ET.ParseError:
+        return None
+
+
+def _context(window: ET.Element, screen_height: int, keyboard: str) -> str:
+    package, bounds = window.get("package", ""), parse_bounds(window.get("bounds", ""))
+    if not bounds or package == keyboard or bounds[3] - bounds[1] >= _DIALOG * screen_height:
+        return package
+    says = (n.get("text") or n.get("content-desc") for n in window.iter("node")
+            if n.get("clickable") != "true")
+    return "\n".join([package, *(s for s in says if s)])
+
+
+def parse_elements(
+    xml: str | None, screen_height: int = 0, keyboard: str = ""
+) -> list[Element]:
+    """Return the elements an agent could read or act on, numbered in document order.
+
+    The screen height and keyboard package are needed to tell dialogs apart.
+    """
     if not xml:
         return []
     try:
@@ -145,6 +181,10 @@ def parse_elements(xml: str | None) -> list[Element]:
     except ET.ParseError:
         return []
     elements = []
+    contexts = {}
+    for window in root:
+        contexts.update(dict.fromkeys(window.iter("node"),
+                                      _context(window, screen_height, keyboard)))
     for node in root.iter("node"):
         bounds = parse_bounds(node.get("bounds", ""))
         if not bounds:
@@ -171,6 +211,7 @@ def parse_elements(xml: str | None) -> list[Element]:
                 bounds=bounds,
                 states=tuple(states),
                 label=label,
+                context=contexts.get(node, ""),
             )
         )
     return elements
