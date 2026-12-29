@@ -115,11 +115,11 @@ def test_screen_is_believed_over_the_agent(folders):
     left = record(folders[1], outcome=None, status="aborted")
     assert compare(*folders)["after"]["succeeded"] == 1
     after = compare(*folders, expect_text="1,081")["after"]
-    assert (after["succeeded"], after["counted"]) == (1, 3)
+    assert (after["succeeded"], after["counted"]) == (2, 3)
     notes = {n["run_id"]: n["note"] for n in after["notes"]}
     assert "said it succeeded" in notes[lied]
     assert "reported failure" in notes[modest]
-    assert "quit without finishing" in notes[left]
+    assert "never called end_run" in notes[left]
 
 
 @pytest.mark.parametrize("shown, expected, found", [
@@ -278,3 +278,21 @@ def test_compares_runs_recorded_through_the_server(tmp_path):
     assert len(list_runs(before)) == 1
     report = compare(before, after, expect_text="save")
     assert report["before"]["succeeded"] == report["after"]["succeeded"] == 1
+
+
+def test_going_home_at_the_end_does_not_hide_the_result(tmp_path):
+    result = '<h><node package="calc" text="1,081" bounds="[0,0][9,9]"/></h>'
+    for name, last in (("before", []), ("after", [("press_key", {"key": "home"})]),
+                       ("back", [("press_key", {"key": "back"})])):
+        device = SimulatedDevice(result)
+
+        def leave(key, device=device):
+            device.tree = result.replace("1,081", "Clock")
+
+        device.press_key = leave
+        drive(tmp_path / name, [("start_run", {"task": "t"}), ("observe", {}), *last,
+                                ("end_run", {"outcome": "success"})], device)
+    runs = {name: tmp_path / name / "runs" for name in ("before", "after", "back")}
+    report = compare(runs["before"], runs["after"], expect_text="1,081")
+    assert report["before"]["succeeded"] == report["after"]["succeeded"] == 1
+    assert compare(runs["before"], runs["back"], expect_text="1,081")["after"]["succeeded"] == 0

@@ -78,9 +78,19 @@ Record several runs of the same task into one folder, change your prompt or mode
 .venv/bin/droidtape compare runs/before runs/after --expect-text '1,081'
 ```
 
-It reports the success rate, steps, and time of each group, where failed runs first went a different way, and a verdict: better, worse, no difference found, or can't tell. "No difference found" means both groups succeeded equally often, not that they are proven equal, so it also says how far apart they could still be. The verdict covers success only; if one group usually took more steps or time, that is pointed out separately. Small groups rarely settle anything: with 3 runs each, even 3 of 3 against 0 of 3 could be chance. Aim for 10 or more.
+It reports the success rate, steps, and time of each group, where failed runs first went a different way, and a verdict: better, worse, no difference found, or can't tell. "No difference found" means both groups succeeded equally often, not that they are proven equal, so it also says how far apart they could still be. The verdict covers success only; if one group usually took more steps or time, that is pointed out separately.
 
-- `--expect-text` counts a run as successful only if its last screen shows that text. Without it, droidtape believes what the agent reported.
+Small groups only reveal a collapse. This is how often `compare` would notice a real drop in success:
+
+| Real drop | 10 runs each | 30 runs each | 80 runs each |
+|---|---|---|---|
+| 90% to 50% | 30% | 91% | 100% |
+| 90% to 70% | 6% | 37% | 87% |
+| 90% to 80% | 1% | 10% | 35% |
+
+Decide how many runs to record before you start. Comparing again and again until a verdict appears makes false alarms more likely.
+
+- `--expect-text` counts a run as successful only if its last screen shows that text, or the one before the agent went to the home screen at the end. Without it, droidtape believes what the agent reported.
 - Runs cut short by a disconnect are left out and listed. Use `--exclude RUN_ID` to leave out others, such as one interrupted by a phone call. Choose these for what interrupted them, not for their result.
 - `--any-task` allows runs whose task is worded differently.
 - `--json` prints the full result for scripts.

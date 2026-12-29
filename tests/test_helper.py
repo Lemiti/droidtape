@@ -51,3 +51,16 @@ def test_helper_start_is_retried(monkeypatch, failures, works):
         with pytest.raises(helper.LaunchUiAutomationError):
             device._start_uiautomator()
     assert len(launches) == 3
+
+
+def test_typing_never_installs_a_keyboard(monkeypatch):
+    def refuse(self, *args):
+        raise AssertionError("tried to use another keyboard")
+
+    for name in ("set_input_ime", "_setup_ime"):
+        monkeypatch.setattr(helper.PrivateDevice, name, refuse)
+    monkeypatch.setattr(helper.PrivateDevice, "is_input_ime_installed", lambda self: True)
+    typed = []
+    monkeypatch.setattr(helper.uiautomator2._Device, "send_keys", lambda self, t: typed.append(t))
+    object.__new__(helper.PrivateDevice).send_keys("hi")
+    assert typed == ["hi"]

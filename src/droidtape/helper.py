@@ -55,6 +55,10 @@ class PrivateDevice(uiautomator2.Device):
     def _reconnect_device(self, force: bool = False) -> adbutils.AdbDevice:
         return self._keyed(super()._reconnect_device(force))
 
+    def send_keys(self, text: str) -> None:
+        # The usual method installs a keyboard app and switches to it if pasting fails.
+        uiautomator2._Device.send_keys(self, text)
+
     def _start_uiautomator(self, dev=None) -> None:
         dev = dev or self._dev
         if self._process and self._process.pool() is not None:

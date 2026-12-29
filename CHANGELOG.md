@@ -29,6 +29,14 @@ Changes to the recording format and the Task Spec schema are versioned separatel
 - `droidtape devices`, `runs`, and `show` commands.
 - ADR-0002 (Python) and ADR-0004 (device access).
 
+### Fixed
+
+- Pop-ups and blocked apps that appear while a screenshot is being taken no longer end up in it.
+- With `--allow-app`, a screen whose UI tree cannot be read is hidden, since a blocked app could be on it.
+- Queued taps no longer carry over to a different dialog or page with the same button in the same place.
+- Typing never installs or switches to another keyboard app.
+- `compare --expect-text` no longer fails runs that end on the home screen or without `end_run`.
+
 ### Changed
 
 - Action Replay and Fork are deferred and no longer required for v1.0.

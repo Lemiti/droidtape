@@ -19,7 +19,9 @@ from .device import (
     Element,
     RefKeeper,
     ScreenState,
+    is_same_screen,
     parse_elements,
+    windows,
 )
 from .policy import AppPolicy
 from .privacy import StatusBarFilter
@@ -42,7 +44,9 @@ SAME_ELEMENTS = (
     "The elements and their refs are the same as before, so check that the action had an effect."
 )
 NO_TREE = "UI tree unavailable: observe, then use the screenshot and coordinates."
+NO_SCREENSHOT = "Screenshot left out, because windows kept appearing or closing. Observe again."
 MAX_WAIT = 30.0
+CAPTURES = 3  # tries at a screenshot during which no window appears or closes
 
 
 class Session:
@@ -108,8 +112,9 @@ class Session:
             run, device = self._current_run(), self._connect()
             started = time.time()
             try:
-                tree = device.ui_tree()
-                screenshot = device.screenshot() if include_screenshot else None
+                tree, screenshot = device.ui_tree(), None
+                if include_screenshot:
+                    tree, screenshot = self._capture(device, tree)
                 screen, screenshot = self._look(run, device, started, tree, screenshot, shown=True)
             except DeviceError as e:
                 self._fail(e)
@@ -117,7 +122,27 @@ class Session:
             content: list = ["\n".join(lines)]
             if screenshot:
                 content.append(Image(data=screenshot, format="jpeg"))
+            elif include_screenshot and not self._withheld:
+                content.append(NO_SCREENSHOT)
             return content
+
+    def _capture(self, device, tree: str | None) -> tuple[str | None, bytes | None]:
+        """Take a screenshot that shows the same windows as the UI tree.
+
+        What to hide is worked out from the tree, so a pop-up that arrived or left in between
+        would go unnoticed. Returns the latest tree, and no screenshot if windows keep changing.
+        """
+        if self._include_status_bar and not self._policy.allowed:
+            return tree, device.screenshot()  # nothing to hide
+        for _ in range(CAPTURES):
+            before, screenshot = windows(tree), device.screenshot()
+            tree = device.ui_tree()
+            if windows(tree) == before:
+                return tree, screenshot
+        return tree, None
+
+    def _parse(self, tree: str | None) -> list[Element]:
+        return parse_elements(tree, self._screen.height, self._keyboard)
 
     def _look(self, run, device, started, tree, screenshot, shown):
         """Record the screen and work out the refs of its elements."""
@@ -133,7 +158,7 @@ class Session:
             tree, screenshot = self._status_bar.apply(
                 tree, screenshot, screen.width, screen.height
             )
-        self._elements = {e.ref: e for e in self._refs.assign(parse_elements(tree))}
+        self._elements = {e.ref: e for e in self._refs.assign(self._parse(tree))}
         self._lines = {ref: e.describe() for ref, e in self._elements.items()}
         run.observation(
             started=started, screen=vars(screen), screenshot=screenshot, tree=tree,
@@ -153,7 +178,7 @@ class Session:
         screenshot = None
         if self._save_screenshots:
             try:
-                screenshot = device.screenshot()
+                tree, screenshot = self._capture(device, tree)
             except DeviceDisconnected:
                 raise
             except DeviceError:
@@ -280,7 +305,9 @@ class Session:
         """Check that the target is where the agent saw it, allowing for a brief flicker."""
         deadline = time.monotonic() + self._settle.reaction
         while True:
-            if any(target.is_same_target(e) for e in parse_elements(tree)):
+            now = self._parse(tree)
+            if (any(target.is_same_target(e) for e in now)
+                    and is_same_screen(self._elements.values(), now)):
                 return tree, True
             if time.monotonic() >= deadline:
                 return tree, False
@@ -308,8 +335,7 @@ class Session:
         if self._device is None:
             try:
                 device = self._open_device()
-                if self._policy.allowed:
-                    self._keyboard = device.keyboard()
+                self._keyboard = device.keyboard()
                 self._device = device
             except DeviceError as e:
                 raise ToolError(str(e)) from e

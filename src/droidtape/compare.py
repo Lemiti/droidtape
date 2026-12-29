@@ -192,6 +192,9 @@ def _attempt(path: Path, expect_text: str | None, exclude) -> Attempt:
     if not attempt.left_out and not attempt.success and _saw_call(run):
         attempt.notes.append("failed, and a phone call screen appeared; "
                              "exclude it if the call got in the way")
+    if expect_text is None and run["status"] == "aborted" and not attempt.left_out:
+        attempt.notes.append("counted as failed because the agent never called end_run; "
+                             "--expect-text would check the screen instead")
     return attempt
 
 
@@ -207,15 +210,29 @@ def _judge(attempt: Attempt, path: Path, run: dict, expect_text: str | None) -> 
     if looks and looks[-1]["degraded"]:
         attempt.left_out = "the last screen could not be read, so the text cannot be checked"
         return
-    found = bool(looks) and _shows(_tree(path, looks[-1]), expect_text)
-    attempt.success = found and not quit_early
+    left = _before_going_home(run["steps"])
+    found = any(_shows(_tree(path, look), expect_text) for look in (*looks[-1:], left))
+    attempt.success = found
     if found and quit_early:
-        attempt.notes.append("counted as failed because the agent quit without finishing, "
-                             "but the text was on the last screen")
+        attempt.notes.append("counted as a success because the text was on the last screen, "
+                             "but the agent never called end_run")
     elif claim == "success" and not found:
         attempt.notes.append("the agent said it succeeded, but the text was not on the last screen")
     elif claim in ("failure", "abandoned") and found:
         attempt.notes.append(f"the agent reported {claim}, but the text was on the last screen")
+
+
+def _before_going_home(steps: list[dict]) -> dict | None:
+    """Return the last screen before the agent went home, if that is the last thing it did."""
+    for number in range(len(steps) - 1, -1, -1):
+        action = steps[number]["action"]
+        if not action or action["name"] == "wait":
+            continue
+        if action["name"] != "press_key" or action["params"]["key"] != "home" or not action["ok"]:
+            return None
+        looks = [look for step in steps[:number + 1] for look in step["observations"]]
+        return steps[number]["just_before"] or (looks[-1] if looks else None)
+    return None
 
 
 def _tree(path: Path, look: dict | None) -> str | None:
@@ -322,7 +339,8 @@ def _verdict(before: dict, after: dict) -> dict:
         return {"result": "no_difference_found", "chance": luck, "plausible_gap": [low, high],
                 "why": "both succeeded equally often."}
     else:
-        why = f"a gap this size could be chance (p = {luck:.2g}). More runs may settle it."
+        why = (f"a gap this size could be chance (p = {luck:.2g}). To settle it, choose "
+               "a larger number of runs and record that many before comparing again.")
     return {"result": "unclear", "chance": luck, "why": why}
 
 

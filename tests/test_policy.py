@@ -83,3 +83,12 @@ def test_run_continues_after_the_device_comes_back(tmp_path):
     assert (second["task"], second["continues"]) == ("long task", first["run_id"])
     assert second["metadata"]["agent"] == "a" and second["outcome"] == "success"
     assert (third["task"], third["continues"]) == ("", None)
+
+
+def test_unreadable_screen_is_hidden_when_apps_are_limited(tmp_path):
+    device = SimulatedDevice(None)
+    results, _ = drive(tmp_path, [("observe", {}), ("tap", {"x": 5, "y": 5}),
+                                  ("press_key", {"key": "back"})], device, apps=["com.example"])
+    assert len(results[0].content) == 1 and "hidden" in results[0].content[0].text
+    assert results[1].is_error and not results[2].is_error
+    assert not list((tmp_path / "runs").rglob("*.jpg"))

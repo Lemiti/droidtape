@@ -6,6 +6,8 @@ from fnmatch import fnmatchcase
 from .device import parse_bounds
 from .privacy import SYSTEM_UI
 
+UNKNOWN = "An app that could not be identified"
+
 
 class AppPolicy:
     """Allows the named packages, or every app if none are named.
@@ -29,14 +31,15 @@ class AppPolicy:
 
         With a point, only windows covering it count. The keyboard and system bars belong to
         no app and are ignored here; a system screen in front, such as the notification shade,
-        is caught by checking the app in front.
+        is caught by checking the app in front. Without a readable tree there is no telling what
+        is on top, so that counts as not allowed.
         """
-        if not self.allowed or not tree:
+        if not self.allowed:
             return None
         try:
-            windows = list(ET.fromstring(tree))
+            windows = list(ET.fromstring(tree or ""))
         except ET.ParseError:
-            return None
+            return UNKNOWN
         for window in windows:
             package = window.get("package", "")
             if package in ("", SYSTEM_UI, keyboard) or self.allows(package):
