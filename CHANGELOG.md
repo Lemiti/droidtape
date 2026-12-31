@@ -27,6 +27,7 @@ Changes to the recording format and the Task Spec schema are versioned separatel
 - `droidtape view`, a local web viewer for recordings.
 - `droidtape compare`, which says whether a group of runs is better or worse than another, or that it cannot tell (FR-RPL-009, and part of FR-TST-010).
 - `compare` counts failed actions, cleared entries, and repeated work, and lists where they happened.
+- `compare` also reports agents stuck on one screen, text that changed without an agent action, and expected text that was on screen from the start.
 - `droidtape devices`, `runs`, and `show` commands.
 - ADR-0002 (Python) and ADR-0004 (device access).
 

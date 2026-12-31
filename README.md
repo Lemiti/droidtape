@@ -85,6 +85,8 @@ Two versions can succeed equally often while one struggles more. So `compare` al
 - **Failed:** actions that did not work. Actions refused by `--allow-app` are not included.
 - **Cleared:** times the agent erased something it had typed. It recognizes common clear and delete keys, so it can miss some.
 - **Repeated:** stretches of 5 or more actions the agent had already done in the same run.
+- **Stuck:** the same action 3 or more times on a screen that looks the same each time, such as submitting a form again and again. It compares text, not pictures, so it can mistake a photo gallery or a PIN pad for a loop.
+- **Changed:** the text in the active field changed although the agent did nothing. Something else touched the phone, or the app changed it.
 
 These are clues, not proof of a mistake: some tasks need repeated work, and a phone can also get in the way.
 
@@ -98,7 +100,7 @@ Small groups only reveal a collapse. This is how often `compare` would notice a 
 
 Decide how many runs to record before you start. Comparing again and again until a verdict appears makes false alarms more likely.
 
-- `--expect-text` counts a run as successful only if its last screen shows that text, or the one before the agent went to the home screen at the end. Without it, droidtape believes what the agent reported.
+- `--expect-text` counts a run as successful only if its last screen shows that text, or the one before the agent went to the home screen at the end. Without it, droidtape believes what the agent reported. If the text was already on the first recorded screen, the run still counts but is listed under "Check these runs".
 - Runs cut short by a disconnect are left out and listed. Use `--exclude RUN_ID` to leave out others, such as one interrupted by a phone call. Choose these for what interrupted them, not for their result.
 - `--any-task` allows runs whose task is worded differently.
 - `--json` prints the full result for scripts.

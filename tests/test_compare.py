@@ -341,7 +341,7 @@ def test_counts_repeated_work_but_not_scrolling(folders, tmp_path):
     record(folders[1], "47x+=" + "7" + "47x+=")
     record(folders[1], "47x=47x=")  # too short to tell from a routine
     report = compare(*folders)
-    assert not report["before"]["struggled"]
+    assert not report["before"]["struggles"]["repeated"]["count"]
     [again] = report["after"]["struggled"]
     assert (again["kind"], again["step"]) == ("repeated", 7)
     assert "repeated 5 earlier actions, from tap '4' to tap '='" in again["what"]
@@ -359,3 +359,69 @@ def test_failed_actions_are_counted_and_listed(folders, capsys):
     out = capsys.readouterr().out
     assert "Failed    0                     15 (in 1 run)" in out
     assert "step 1: tap failed: gone" in out and "and 3 more" in out
+
+
+def login(folder, *steps, page="Resend in {} s"):
+    """Record a run on a page whose countdown ticks, from pairs of an action and its text."""
+    run = Recorder(folder, task="t", device=DEVICE)
+
+    def look(number):
+        text = page.format(60 - number)
+        run.observation(started=0, screen={"app": "web", "width": 720}, screenshot=None,
+                        screenshot_shown=False,
+                        tree=f'<h><node class="T" text="{text}" bounds="[0,500][90,590]"/></h>')
+
+    look(0)
+    for number, name in enumerate(steps, 1):
+        params = {"seconds": 5} if name == "wait" else {"element": {
+            "type": "B", "text": name, "description": "", "resource_id": "", "label": ""},
+            "x": 1, "y": 1}
+        run.action(started=0, name="wait" if name == "wait" else "tap", params=params)
+        look(number)
+    run.end("aborted", reason="step limit")
+
+
+@pytest.mark.parametrize("steps, page, stuck", [
+    (["Submit", "wait"] * 4, "Resend in {} s", ["tap 'Submit' again on the same screen, 4 times"]),
+    (["Code", "Submit"] * 3, "Resend in 0:{}", ["tap 'Code' again on the same screen, 3 times"]),
+    (["Submit", "wait"] * 2, "Resend in {} s", []),  # trying once more is reasonable
+    (["wait"] * 6, "Loading", []),
+    (["More"] * 6, "Quantity {}", []),  # each tap made progress
+])
+def test_reports_agents_stuck_on_one_screen(folders, steps, page, stuck):
+    login(folders[0], "Submit")
+    login(folders[1], *steps, page=page)
+    report = compare(*folders)
+    assert not report["before"]["struggled"]
+    found = report["after"]["struggled"]
+    assert [s["kind"] for s in found] == ["stuck"] * len(stuck)
+    assert all(s["what"].startswith(w) for s, w in zip(found, stuck, strict=True))
+
+
+@pytest.mark.parametrize("stable, then, changed", [
+    (True, "8×3", ["'8×37' became '8×3' with no agent action"]),
+    (True, "8×37", []),
+    (False, "8×3", []),  # the last action may still have been taking effect
+])
+def test_reports_text_that_changed_without_the_agent(folders, stable, then, changed):
+    record(folders[0], task="t")
+    run = Recorder(folders[1], task="t", device=DEVICE)
+    seen = {"app": "calc", "width": 720}
+    run.action(started=0, name="type_text", params={"text": "8×37"})
+    run.settled({"changed": True, "stable": stable, "duration": 1})
+    run.observation(started=0, screen=seen, screenshot=None, screenshot_shown=False,
+                    tree=f"<h>{FIELD.format('8×37', 'input')}</h>")
+    run.screen_before_action(screen=seen, tree=f"<h>{FIELD.format(then, 'input')}</h>")
+    run.action(started=0, name="press_key", params={"key": "enter"})
+    run.end("completed", outcome="success")
+    assert [s["what"] for s in compare(*folders)["after"]["struggled"]] == changed
+
+
+def test_flags_an_answer_that_was_there_from_the_start(folders):
+    record(folders[0], task="t")
+    for text in ("42", "41"):
+        type_in(folders[1], ("=", "42"), start=text)
+    after = compare(*folders, expect_text="42")["after"]
+    assert after["succeeded"] == 2
+    [note] = after["notes"]
+    assert "already on the first screen" in note["note"]

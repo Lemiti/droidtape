@@ -19,12 +19,17 @@ SIGNIFICANT = 0.05  # how unlikely a gap must be by chance before we call it rea
 ENOUGH = 4  # successful runs needed in each group before their steps and time are compared
 NEARBY = 0.05  # taps this close, as a share of the screen width, count as the same place
 REPEAT = 5  # actions in a row that must recur before they count as repeated work
+STUCK = 3  # times the same action on the same screen before it counts as being stuck
 SHOWN = 12  # most struggles listed in the text report; --json has them all
-STRUGGLES = {"failed": "Failed", "cleared": "Cleared", "repeated": "Repeated"}
+STRUGGLES = {"failed": "Failed", "cleared": "Cleared", "repeated": "Repeated", "stuck": "Stuck",
+             "changed": "Changed"}
 # Clear and delete keys, by resource ID (the same in every language) or by label.
 ERASER_ID = re.compile(r"(?:^|_)(?:clear|del|delete|backspace|erase)(?:_|$)", re.IGNORECASE)
 ERASER_LABEL = re.compile(r"C|AC|CE|⌫|clear|delete|backspace", re.IGNORECASE)
+# Clocks and countdowns, such as 0:28 or "28 s", which tick while nothing else happens.
+TICKING = re.compile(r"\d+(?::\d\d)+|\d+(?=\s?s(?:ec(?:ond)?s?)?\b)", re.IGNORECASE)
 CALL_SCREENS = ("incallui", "com.google.android.dialer")
+_parse = functools.lru_cache(maxsize=256)(parse_elements)  # each check looks at the same screens
 
 
 @dataclass
@@ -37,6 +42,7 @@ class Action:
     label: str = ""
     point: tuple[int, int] | None = None
     width: int = 0
+    tree: str | None = None  # the screen it was done on, if that was recorded
 
     def is_same(self, other: "Action") -> bool:
         """Whether two actions are equivalent (FR-RPL-011)."""
@@ -222,6 +228,9 @@ def _judge(attempt: Attempt, path: Path, run: dict, expect_text: str | None) -> 
     left = _before_going_home(run["steps"])
     found = any(_shows(_tree(path, look), expect_text) for look in (*looks[-1:], left))
     attempt.success = found
+    if found and looks and _shows(_tree(path, looks[0]), expect_text):
+        attempt.notes.append("the text was already on the first screen, so finding it at the end "
+                             "does not show that the agent did the task")
     if found and quit_early:
         attempt.notes.append("counted as a success because the text was on the last screen, "
                              "but the agent never called end_run")
@@ -254,7 +263,7 @@ def _shows(tree: str | None, text: str) -> bool:
     """Whether an element shows the text as whole words, so 1,081 is not found in 11,081."""
     words = r"\s+".join(map(re.escape, text.split()))
     whole = re.compile(rf"(?<!\w)(?<!\d[.,]){words}(?!\w)(?![.,]\d)", re.IGNORECASE)
-    return any(whole.search(e.text) or whole.search(e.description) for e in parse_elements(tree))
+    return any(whole.search(e.text) or whole.search(e.description) for e in _parse(tree))
 
 
 def _saw_call(run: dict) -> bool:
@@ -272,6 +281,8 @@ def _actions(path: Path, run: dict) -> list[Action]:
             continue
         params = event["params"]
         action = Action(number, event["name"], params, bool(event.get("blocked")))
+        on = step["just_before"] or (step["observations"][-1] if step["observations"] else None)
+        action.tree = on["tree"] if on else None
         if "element" in params and params.get("x") is not None:
             action.point = (params["x"], params["y"])
             action.width = seen["screen"]["width"] if seen else 0
@@ -297,7 +308,9 @@ def _struggles(path: Path, run: dict, actions: list[Action]) -> list[dict]:
         if event and not event["ok"] and not event.get("blocked"):
             found.append({"kind": "failed", "step": number,
                           "what": f"{event['name']} failed: {event['error']}"})
-    found += _cleared(path, run) + _repeated(actions)
+    repeated = _repeated(actions)
+    found += _cleared(path, run) + repeated + _changed(path, run)
+    found += _stuck(path, actions, {step for r in repeated for step in r.pop("steps")})
     return sorted(found, key=lambda s: s["step"])
 
 
@@ -306,20 +319,16 @@ def _cleared(path: Path, run: dict) -> list[dict]:
 
     Clearing what an app had already filled in is routine, so that does not count.
     """
-    @functools.cache
-    def active_field(tree: str | None) -> tuple[tuple, str] | None:
-        return _active_field(_tree(path, {"tree": tree}))
-
     found, entered = [], False
     name, text = None, ""
     for number, step in enumerate(run["steps"], 1):
         looks = step["observations"]
-        before = active_field(looks[-1]["tree"]) if looks else None
+        before = _active_field(_tree(path, looks[-1])) if looks else None
         if before is None or before[0] != name:
             entered = False  # another field, or another screen
         name, text = before or (None, "")
         following = run["steps"][number]["observations"] if number < len(run["steps"]) else []
-        after = active_field(following[0]["tree"]) if following else None
+        after = _active_field(_tree(path, following[0])) if following else None
         event = step["action"]
         if not (before and after and event and event["ok"] and after[0] == name):
             continue
@@ -336,7 +345,7 @@ def _cleared(path: Path, run: dict) -> list[dict]:
 
 
 def _active_field(tree: str | None) -> tuple[tuple, str] | None:
-    fields = [e for e in parse_elements(tree)
+    fields = [e for e in _parse(tree)
               if e.type == "EditText" and "focused" in e.states]
     return ((fields[0].resource_id, fields[0].bounds[:2]), fields[0].text) if fields else None
 
@@ -369,16 +378,62 @@ def _repeated(actions: list[Action]) -> list[dict]:
         if longest >= REPEAT and len({a.describe() for a in stretch}) > 2:
             found.append({"kind": "repeated", "step": stretch[0].step,
                           "what": f"repeated {longest} earlier actions, from "
-                                  f"{stretch[0].describe()} to {stretch[-1].describe()}"})
+                                  f"{stretch[0].describe()} to {stretch[-1].describe()}",
+                          "steps": [a.step for a in stretch]})
             at += longest
         else:
             at += 1
     return found
 
 
+def _stuck(path: Path, actions: list[Action], known: set[int]) -> list[dict]:
+    """Find where the agent kept doing the same thing on a screen that kept coming back.
+
+    Steps already known to be repeated work are not reported twice.
+    """
+    @functools.cache
+    def content(tree: str) -> tuple:
+        return tuple((e.type, e.resource_id, e.text if e.type == "EditText"
+                      else TICKING.sub("#", e.text), TICKING.sub("#", e.description))
+                     for e in _parse(_tree(path, {"tree": tree})))
+
+    tries = {}
+    for action in actions:
+        if action.tree and content(action.tree):
+            tries.setdefault((content(action.tree), action.target, action.describe()),
+                             []).append(action)
+    found, end = [], 0
+    for same in sorted((t for t in tries.values() if len(t) >= STUCK), key=lambda t: t[0].step):
+        if same[0].step < end or known & {a.step for a in same}:
+            continue  # another part of the same loop
+        end = same[-1].step
+        found.append({"kind": "stuck", "step": same[1].step,
+                      "what": f"{same[0].describe()} again on the same screen, "
+                              f"{len(same)} times in all"})
+    return found
+
+
+def _changed(path: Path, run: dict) -> list[dict]:
+    """Find where the text in the active field changed although the agent did nothing.
+
+    Other text is ignored, because clocks, adverts, and loading pages change all the time.
+    """
+    found, settled = [], True
+    for number, step in enumerate(run["steps"], 1):
+        looks = [*step["observations"], *filter(None, [step["just_before"]])]
+        fields = [_active_field(_tree(path, look)) for look in looks]
+        # If the screen was still moving, the first change may be the last action's doing.
+        for old, new in list(zip(fields, fields[1:], strict=False))[0 if settled else 1:]:
+            if old and new and old[0] == new[0] and _bare(old[1]) != _bare(new[1]):
+                found.append({"kind": "changed", "step": number,
+                              "what": f"{old[1]!r} became {new[1]!r} with no agent action"})
+        settled = not step["settled"] or step["settled"]["stable"]
+    return found
+
+
 def _element_at(tree: str | None, point: tuple[int, int]) -> dict | None:
     x, y = point
-    under = [e for e in parse_elements(tree)
+    under = [e for e in _parse(tree)
              if e.bounds[0] <= x < e.bounds[2] and e.bounds[1] <= y < e.bounds[3]]
     under = [e for e in under if "clickable" in e.states] or under
 
@@ -530,8 +585,7 @@ def render(report: dict) -> str:
               else "reported by the agent, not checked (see --expect-text)")
     lines += ["", f"Success means: {source}.",
               "Steps and time are the median and range of successful runs.",
-              "Failed actions, cleared entries, and repeated work are counted in all runs, and are",
-              "not tested for chance."]
+              "Failed to Changed are counted in all runs, and are not tested for chance."]
     verdict = report["verdict"]
     name = {"better": "Better", "worse": "Worse", "unclear": "Can't tell",
             "no_difference_found": "No difference found"}[verdict["result"]]
@@ -571,7 +625,7 @@ def _describe_struggles(sides: dict[str, list[dict]]) -> list[str]:
     everything = [(side, s) for side, struggles in sides.items() for s in struggles]
     if not everything:
         return []
-    lines = ["", "Where agents struggled (see `droidtape show` for the steps)"]
+    lines = ["", "Worth a look (see `droidtape show` for the steps)"]
     for side, s in everything[:SHOWN]:
         what = s["what"] if len(s["what"]) <= 90 else s["what"][:87] + "..."
         lines.append(f"  {side:7} {s['run_id']}  step {s['step']}: {what}")
