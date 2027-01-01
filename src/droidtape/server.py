@@ -149,8 +149,10 @@ class Session:
         """Record the screen and work out the refs of its elements."""
         self._seen = fingerprint(tree)
         self._screen = screen = device.screen_state()
-        blocked = screen.app if not self._policy.allows(screen.app) else (
-            self._policy.blocked_window(tree, self._keyboard)
+        blocked = (
+            screen.app
+            if not self._policy.allows(screen.app)
+            else (self._policy.blocked_window(tree, self._keyboard))
         )
         self._withheld = bool(blocked)
         if blocked:
@@ -160,17 +162,21 @@ class Session:
         self._elements = {e.ref: e for e in self._refs.assign(self._parse(tree))}
         self._lines = {ref: e.describe() for ref, e in self._elements.items()}
         run.observation(
-            started=started, screen=vars(screen), screenshot=screenshot, tree=tree,
-            screenshot_shown=shown and screenshot is not None, withheld=self._withheld,
+            started=started,
+            screen=vars(screen),
+            screenshot=screenshot,
+            tree=tree,
+            screenshot_shown=shown and screenshot is not None,
+            withheld=self._withheld,
         )
         return screen, screenshot
 
     def _hide_private(self, tree, screenshot, screen: ScreenState):
         tree, screenshot = self._keyboard_filter.apply(
-            tree, screenshot, self._keyboard, screen.width, screen.height)
+            tree, screenshot, self._keyboard, screen.width, screen.height
+        )
         if not self._include_status_bar:
-            tree, screenshot = self._status_bar.apply(
-                tree, screenshot, screen.width, screen.height)
+            tree, screenshot = self._status_bar.apply(tree, screenshot, screen.width, screen.height)
         return tree, screenshot
 
     def _describe_screen(self, screen: ScreenState) -> str:
@@ -179,8 +185,10 @@ class Session:
 
     def _describe_elements(self, tree: str | None) -> list[str]:
         if self._withheld:
-            return [f"This screen is hidden, because only these apps are allowed: "
-                    f"{self._policy.describe()}. Press back or home, or launch an allowed app."]
+            return [
+                f"This screen is hidden, because only these apps are allowed: "
+                f"{self._policy.describe()}. Press back or home, or launch an allowed app."
+            ]
         return list(self._lines.values()) if tree else [NO_TREE]
 
     def _look_after_action(self, run, device, tree) -> str:
@@ -256,8 +264,16 @@ class Session:
                 run, device, name, params, lambda d: getattr(d, name)(*point), target, point
             )
 
-    def _perform(self, run, device, name, params, do, target: Element | None = None,
-                 point: tuple[int, int] | None = None) -> str:
+    def _perform(
+        self,
+        run,
+        device,
+        name,
+        params,
+        do,
+        target: Element | None = None,
+        point: tuple[int, int] | None = None,
+    ) -> str:
         started = time.time()
         try:
             tree, in_place = device.ui_tree(), True
@@ -268,8 +284,7 @@ class Session:
             run.action(started=started, name=name, params=params, error=str(e))
             self._fail(e)
         if blocked:
-            error = (f"{blocked} is not an allowed app. "
-                     f"Only these are: {self._policy.describe()}.")
+            error = f"{blocked} is not an allowed app. Only these are: {self._policy.describe()}."
             run.action(started=started, name=name, params=params, error=error, blocked=True)
             raise ToolError(
                 f"{name} was not done: {error} Press back or home, or launch an allowed app."
@@ -317,8 +332,9 @@ class Session:
         deadline = time.monotonic() + self._settle.reaction
         while True:
             now = self._parse(tree)
-            if (any(target.is_same_target(e) for e in now)
-                    and is_same_screen(self._elements.values(), now)):
+            if any(target.is_same_target(e) for e in now) and is_same_screen(
+                self._elements.values(), now
+            ):
                 return tree, True
             if time.monotonic() >= deadline:
                 return tree, False
@@ -356,14 +372,16 @@ class Session:
         if self._run:
             return self._run
         if cut_short := self._interrupted:  # carry on with the same task
-            run = self._start(cut_short.task, cut_short.metadata, cut_short.implicit,
-                              continues=cut_short.run_id)
+            run = self._start(
+                cut_short.task, cut_short.metadata, cut_short.implicit, continues=cut_short.run_id
+            )
             self._interrupted = None
             return run
         return self._start("", {}, implicit=True)
 
-    def _start(self, task: str, metadata: dict, implicit: bool,
-               continues: str | None = None) -> Recorder:
+    def _start(
+        self, task: str, metadata: dict, implicit: bool, continues: str | None = None
+    ) -> Recorder:
         self._run = Recorder(
             self._runs_dir,
             task=task,
@@ -416,7 +434,9 @@ def build_server(session: Session) -> MCPServer:
 
     @tool()
     def start_run(
-        task: str, agent: str | None = None, model: str | None = None,
+        task: str,
+        agent: str | None = None,
+        model: str | None = None,
         tags: list[str] | None = None,
     ) -> str:
         """Start recording a run of the given task. Ends any run in progress."""

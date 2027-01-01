@@ -119,8 +119,10 @@ def _show(args) -> None:
     if run.get("allowed_apps"):
         print(f"Apps     only {', '.join(run['allowed_apps'])}")
     print(f"Device   {device['model']}, Android {device['android_version']}")
-    print(f"Started  {datetime.fromtimestamp(run['started']):%Y-%m-%d %H:%M:%S}, "
-          f"lasted {run['duration']:.1f} s\n")
+    print(
+        f"Started  {datetime.fromtimestamp(run['started']):%Y-%m-%d %H:%M:%S}, "
+        f"lasted {run['duration']:.1f} s\n"
+    )
     for number, step in enumerate(run["steps"], 1):
         seen = step["observations"][-1] if step["observations"] else None
         app = seen["screen"]["app"] if seen else "not observed"
@@ -141,8 +143,13 @@ def _compare(args) -> None:
     for folder in (args.before, args.after):
         if not folder.is_dir():
             raise DeviceError(f"There is no folder {folder}.")
-    report = compare(args.before, args.after, expect_text=args.expect_text,
-                     exclude=args.exclude, any_task=args.any_task)
+    report = compare(
+        args.before,
+        args.after,
+        expect_text=args.expect_text,
+        exclude=args.exclude,
+        any_task=args.any_task,
+    )
     print(json.dumps(report, indent=2) if args.json else render(report))
 
 
@@ -159,22 +166,40 @@ def build_parser() -> argparse.ArgumentParser:
         return sub
 
     def runs_dir(sub):
-        sub.add_argument("--runs-dir", type=Path, default=Path("runs"),
-                         help="folder holding recordings (default: ./runs)")
+        sub.add_argument(
+            "--runs-dir",
+            type=Path,
+            default=Path("runs"),
+            help="folder holding recordings (default: ./runs)",
+        )
 
     sub = command("devices", _devices, "List connected Android devices.", "droidtape devices")
     sub.add_argument("--json", action="store_true", help="print JSON")
 
-    sub = command("serve", _serve, "Run the MCP server an agent connects to, over stdio.",
-                  "droidtape serve --runs-dir ~/droidtape-runs")
+    sub = command(
+        "serve",
+        _serve,
+        "Run the MCP server an agent connects to, over stdio.",
+        "droidtape serve --runs-dir ~/droidtape-runs",
+    )
     sub.add_argument("--device", metavar="SERIAL", help="device to use if several are connected")
-    sub.add_argument("--allow-app", action="append", metavar="PACKAGE",
-                     help="limit the agent to this app; repeat for more, and * matches anything, "
-                          "for example 'com.android.settings*' (default: any app)")
-    sub.add_argument("--no-screenshots", action="store_true",
-                     help="do not save screenshots (UI text is still saved)")
-    sub.add_argument("--include-status-bar", action="store_true",
-                     help="show and record the status bar, including who sent notifications")
+    sub.add_argument(
+        "--allow-app",
+        action="append",
+        metavar="PACKAGE",
+        help="limit the agent to this app; repeat for more, and * matches anything, "
+        "for example 'com.android.settings*' (default: any app)",
+    )
+    sub.add_argument(
+        "--no-screenshots",
+        action="store_true",
+        help="do not save screenshots (UI text is still saved)",
+    )
+    sub.add_argument(
+        "--include-status-bar",
+        action="store_true",
+        help="show and record the status bar, including who sent notifications",
+    )
     runs_dir(sub)
 
     sub = command("runs", _runs, "List recorded runs, newest first.", "droidtape runs --json")
@@ -186,18 +211,28 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--json", action="store_true", help="print JSON")
     runs_dir(sub)
 
-    sub = command("compare", _compare,
-                  "Compare two folders of runs of one task: did the agent get better or worse?",
-                  "droidtape compare runs/before runs/after --expect-text '1,081'")
+    sub = command(
+        "compare",
+        _compare,
+        "Compare two folders of runs of one task: did the agent get better or worse?",
+        "droidtape compare runs/before runs/after --expect-text '1,081'",
+    )
     sub.add_argument("before", type=Path, metavar="BEFORE", help="folder of runs before the change")
     sub.add_argument("after", type=Path, metavar="AFTER", help="folder of runs after the change")
-    sub.add_argument("--expect-text", metavar="TEXT",
-                     help="count a run as successful only if its last screen shows this text "
-                          "(default: believe the agent)")
-    sub.add_argument("--exclude", action="append", metavar="RUN_ID",
-                     help="leave out this run; repeat for more")
-    sub.add_argument("--any-task", action="store_true",
-                     help="compare even if the task is worded differently between runs")
+    sub.add_argument(
+        "--expect-text",
+        metavar="TEXT",
+        help="count a run as successful only if its last screen shows this text "
+        "(default: believe the agent)",
+    )
+    sub.add_argument(
+        "--exclude", action="append", metavar="RUN_ID", help="leave out this run; repeat for more"
+    )
+    sub.add_argument(
+        "--any-task",
+        action="store_true",
+        help="compare even if the task is worded differently between runs",
+    )
     sub.add_argument("--json", action="store_true", help="print JSON")
 
     sub = command("view", _view, "Browse recordings in a local web page.", "droidtape view")

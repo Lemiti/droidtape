@@ -168,11 +168,23 @@ class AndroidDevice:
 
     @_device_call
     def launch_app(self, package: str) -> None:
-        resolved = self._u2.shell(
-            ["cmd", "package", "resolve-activity", "--brief",
-             "-a", "android.intent.action.MAIN",
-             "-c", "android.intent.category.LAUNCHER", package]
-        ).output.strip().splitlines()
+        resolved = (
+            self._u2.shell(
+                [
+                    "cmd",
+                    "package",
+                    "resolve-activity",
+                    "--brief",
+                    "-a",
+                    "android.intent.action.MAIN",
+                    "-c",
+                    "android.intent.category.LAUNCHER",
+                    package,
+                ]
+            )
+            .output.strip()
+            .splitlines()
+        )
         if not resolved or not resolved[-1].startswith(f"{package}/"):
             raise DeviceError(f"No launchable app with package name {package!r} is installed.")
         result = self._u2.shell(["am", "start", "-n", resolved[-1].strip()])

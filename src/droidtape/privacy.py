@@ -83,8 +83,12 @@ class KeyboardFilter:
             self._last = None
             if boxes:
                 left, top, right, bottom = zip(*boxes, strict=True)
-                self._last = (min(left) / width, min(top) / height,
-                              max(right) / width, max(bottom) / height)
+                self._last = (
+                    min(left) / width,
+                    min(top) / height,
+                    max(right) / width,
+                    max(bottom) / height,
+                )
             for window in keyboards:
                 root.remove(window)
             if keyboards:
@@ -115,7 +119,8 @@ def _cover(jpeg: bytes, area: tuple[float, ...]) -> bytes:
     with Image.open(io.BytesIO(jpeg)) as image:
         left, top, right, bottom = (
             min(size, max(0, round(size * share)))
-            for size, share in zip((image.width, image.height) * 2, area, strict=True))
+            for size, share in zip((image.width, image.height) * 2, area, strict=True)
+        )
         image.paste((0, 0, 0), (left, top, right, bottom))
         output = io.BytesIO()
         image.save(output, "JPEG", quality=85)

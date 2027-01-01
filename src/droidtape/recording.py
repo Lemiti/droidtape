@@ -98,8 +98,15 @@ class Recorder:
             tree=self._save(f"trees/{self._files:05d}.xml", tree and tree.encode()),
         )
 
-    def action(self, *, started: float, name: str, params: dict, error: str | None = None,
-               blocked: bool = False) -> None:
+    def action(
+        self,
+        *,
+        started: float,
+        name: str,
+        params: dict,
+        error: str | None = None,
+        blocked: bool = False,
+    ) -> None:
         self._write(
             "action",
             duration=time.time() - started,
@@ -155,14 +162,21 @@ def load_run(path: Path) -> dict:
         elif event["type"] == "screen_before_action":
             just_before = event
         elif event["type"] == "action":
-            steps.append({"observations": observations, "just_before": just_before,
-                          "action": event, "settled": None})
+            steps.append(
+                {
+                    "observations": observations,
+                    "just_before": just_before,
+                    "action": event,
+                    "settled": None,
+                }
+            )
             observations, just_before = [], None
         elif event["type"] == "settled":
             steps[-1]["settled"] = {k: event[k] for k in ("changed", "stable", "duration")}
     if observations:
-        steps.append({"observations": observations, "just_before": None,
-                      "action": None, "settled": None})
+        steps.append(
+            {"observations": observations, "just_before": None, "action": None, "settled": None}
+        )
     return {
         **{k: v for k, v in start.items() if k not in ("type", "time")},
         "status": last["status"] if ended else "incomplete",
@@ -181,8 +195,16 @@ def list_runs(runs_dir: Path) -> list[Path]:
 
 def summarize(path: Path) -> dict:
     """Return the fields of a run worth listing, even if the run cannot be read."""
-    summary = {"run_id": path.name, "status": "unreadable", "outcome": None, "task": "",
-               "started": None, "duration": None, "steps": 0, "device": ""}
+    summary = {
+        "run_id": path.name,
+        "status": "unreadable",
+        "outcome": None,
+        "task": "",
+        "started": None,
+        "duration": None,
+        "steps": 0,
+        "device": "",
+    }
     try:
         run = load_run(path)
         device = f"{run['device']['model']}, Android {run['device']['android_version']}"

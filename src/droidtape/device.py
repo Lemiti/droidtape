@@ -57,8 +57,16 @@ class Element:
 
     @property
     def identity(self) -> tuple:
-        return (self.type, self.text, self.description, self.resource_id, self.bounds,
-                self.label, "checked" in self.states, self.context)
+        return (
+            self.type,
+            self.text,
+            self.description,
+            self.resource_id,
+            self.bounds,
+            self.label,
+            "checked" in self.states,
+            self.context,
+        )
 
     def to_dict(self) -> dict:
         fields = asdict(self)
@@ -162,14 +170,15 @@ def _context(window: ET.Element, screen_height: int, keyboard: str) -> str:
     package, bounds = window.get("package", ""), parse_bounds(window.get("bounds", ""))
     if not bounds or package == keyboard or bounds[3] - bounds[1] >= _DIALOG * screen_height:
         return package
-    says = (n.get("text") or n.get("content-desc") for n in window.iter("node")
-            if n.get("clickable") != "true")
+    says = (
+        n.get("text") or n.get("content-desc")
+        for n in window.iter("node")
+        if n.get("clickable") != "true"
+    )
     return "\n".join([package, *(s for s in says if s)])
 
 
-def parse_elements(
-    xml: str | None, screen_height: int = 0, keyboard: str = ""
-) -> list[Element]:
+def parse_elements(xml: str | None, screen_height: int = 0, keyboard: str = "") -> list[Element]:
     """Return the elements an agent could read or act on, numbered in document order.
 
     The screen height and keyboard package are needed to tell dialogs apart.
@@ -183,8 +192,9 @@ def parse_elements(
     elements = []
     contexts = {}
     for window in root:
-        contexts.update(dict.fromkeys(window.iter("node"),
-                                      _context(window, screen_height, keyboard)))
+        contexts.update(
+            dict.fromkeys(window.iter("node"), _context(window, screen_height, keyboard))
+        )
     for node in root.iter("node"):
         bounds = parse_bounds(node.get("bounds", ""))
         if not bounds:
