@@ -5,7 +5,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NoReturn
 
 import anyio
 from mcp.server.mcpserver import Image, MCPServer
@@ -143,16 +143,17 @@ class Session:
         return tree, None
 
     def _parse(self, tree: str | None) -> list[Element]:
-        return parse_elements(tree, self._screen.height, self._keyboard)
+        height = self._screen.height if self._screen else 0
+        return parse_elements(tree, height, self._keyboard)
 
     def _look(self, run, device, started, tree, screenshot, shown):
         """Record the screen and work out the refs of its elements."""
-        self._seen = fingerprint(tree)
-        self._screen = screen = device.screen_state()
+        screen = device.screen_state()  # first, since a failure must not leave half a look behind
+        self._seen, self._screen = fingerprint(tree), screen
         blocked = (
             screen.app
             if not self._policy.allows(screen.app)
-            else (self._policy.blocked_window(tree, self._keyboard))
+            else self._policy.blocked_window(tree, self._keyboard)
         )
         self._withheld = bool(blocked)
         if blocked:
@@ -290,13 +291,13 @@ class Session:
                 f"{name} was not done: {error} Press back or home, or launch an allowed app."
             )
         self._elements = None  # if the action fails, the screen may still have changed
-        if not in_place:
+        if target is not None and not in_place:
             self._refuse(run, device, name, params, tree, target)
         try:
             before = fingerprint(tree)
             moved_on = self._seen is not None and before != self._seen
-            if moved_on:
-                self._record_screen_before(run, tree)
+            if moved_on and self._screen is not None:
+                self._record_screen_before(run, tree, self._screen)
             started = time.time()
             do(device)
         except DeviceError as e:
@@ -330,18 +331,17 @@ class Session:
     def _wait_for_target(self, device, tree, target: Element) -> tuple[str | None, bool]:
         """Check that the target is where the agent saw it, allowing for a brief flicker."""
         deadline = time.monotonic() + self._settle.reaction
+        seen = (self._elements or {}).values()
         while True:
             now = self._parse(tree)
-            if any(target.is_same_target(e) for e in now) and is_same_screen(
-                self._elements.values(), now
-            ):
+            if any(target.is_same_target(e) for e in now) and is_same_screen(seen, now):
                 return tree, True
             if time.monotonic() >= deadline:
                 return tree, False
             time.sleep(self._settle.interval)
             tree = device.ui_tree()
 
-    def _refuse(self, run, device, name, params, tree, target: Element):
+    def _refuse(self, run, device, name, params, tree, target: Element) -> NoReturn:
         error = f"{target.describe()} has changed, moved, or gone since your last look."
         run.action(started=time.time(), name=name, params=params, error=error)
         try:
@@ -350,8 +350,7 @@ class Session:
             self._fail(e)
         raise ToolError(f"{name} was not done: {error} {now}")
 
-    def _record_screen_before(self, run, tree) -> None:
-        screen = self._screen
+    def _record_screen_before(self, run, tree, screen: ScreenState) -> None:
         if self._policy.blocked_window(tree, self._keyboard):
             tree = None
         else:
@@ -403,7 +402,7 @@ class Session:
             self._run.end(status, **fields)
             self._run = None
 
-    def _fail(self, error: DeviceError):
+    def _fail(self, error: DeviceError) -> NoReturn:
         if isinstance(error, DeviceDisconnected):
             self._interrupted = self._run or self._interrupted
             self._end("errored", reason=str(error))
@@ -471,7 +470,7 @@ def build_server(session: Session) -> MCPServer:
         if not 0 < duration <= 10:
             raise ToolError("duration must be more than 0 and at most 10 seconds.")
         params = {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "duration": duration}
-        return session.act("swipe", params, lambda d: d.swipe(**params))
+        return session.act("swipe", params, lambda d: d.swipe(x1, y1, x2, y2, duration))
 
     @tool()
     def type_text(text: str) -> str:

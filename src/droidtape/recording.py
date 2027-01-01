@@ -46,7 +46,7 @@ class Recorder:
         self.path.mkdir(mode=0o700)
         for name in ("screens", "trees"):
             (self.path / name).mkdir()
-        self._log = open(self.path / "events.jsonl", "ab")
+        self._log = open(self.path / "events.jsonl", "ab")  # noqa: SIM115 - open until end()
         self._write(
             "run_started",
             run_id=self.run_id,
@@ -83,7 +83,9 @@ class Recorder:
             duration=time.time() - started,
             screen=screen,
             screenshot=self._save(f"screens/{self._files:05d}.jpg", saved),
-            tree=self._save(f"trees/{self._files:05d}.xml", tree and tree.encode()),
+            tree=self._save(
+                f"trees/{self._files:05d}.xml", None if tree is None else tree.encode()
+            ),
             degraded=tree is None and not withheld,
             withheld=withheld,
             screenshot_shown=screenshot_shown,
@@ -95,7 +97,9 @@ class Recorder:
         self._write(
             "screen_before_action",
             screen=screen,
-            tree=self._save(f"trees/{self._files:05d}.xml", tree and tree.encode()),
+            tree=self._save(
+                f"trees/{self._files:05d}.xml", None if tree is None else tree.encode()
+            ),
         )
 
     def action(

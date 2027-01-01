@@ -320,10 +320,9 @@ def test_actions_sent_together_run_in_order():
             return "done"
 
     async def go(session):
-        async with Client(build_server(session)) as client:
-            async with anyio.create_task_group() as together:
-                for x in range(20):
-                    together.start_soon(client.call_tool, "tap", {"x": x, "y": 0})
+        async with Client(build_server(session)) as client, anyio.create_task_group() as together:
+            for x in range(20):
+                together.start_soon(client.call_tool, "tap", {"x": x, "y": 0})
 
     for _ in range(20):
         session = StubSession()
@@ -456,6 +455,30 @@ def test_screen_that_changed_before_an_action_is_recorded(tmp_path):
     first, second = run["steps"][:2]
     saved = tmp_path / "runs" / run["run_id"] / first["just_before"]["tree"]
     assert "Pop-up" in saved.read_text() and second["just_before"] is None
+
+
+def test_a_look_that_fails_halfway_does_not_break_the_next_action(tmp_path):
+    class FailsOnce(SimulatedDevice):
+        failed = False
+
+        def screen_state(self):
+            if not self.failed:
+                self.failed = True
+                raise DeviceError("Could not read the screen.")
+            return super().screen_state()
+
+    device = FailsOnce()
+
+    def screen_changes():
+        device.tree = device.tree.replace("Save", "Saved")
+
+    (look, press), [run] = drive(
+        tmp_path, [("observe", {}), screen_changes, ("press_key", {"key": "home"})], device
+    )
+    assert look.is_error and "Could not read the screen" in look.content[0].text
+    assert not press.is_error, press.content[0].text
+    assert ("press_key", "home") in device.calls
+    assert run["steps"][0]["action"]["ok"]
 
 
 def test_only_changed_elements_are_repeated(tmp_path):

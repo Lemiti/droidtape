@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -9,7 +9,16 @@ description = "Record, replay, and regression-test AI agents that operate Androi
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Lemi Negeso" }]
 requires-python = ">=3.11"
+keywords = ["ai-agents", "android", "mcp", "testing", "evaluation"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Testing",
+]
 dependencies = [
     "anyio>=4.9",
     "mcp>=2.4,<3",
@@ -18,7 +27,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.8"]
+dev = ["mypy>=2,<3", "pytest>=9,<10", "ruff>=0.17,<0.18"]
+
+[project.urls]
+Repository = "https://github.com/Lemiti/droidtape"
+Issues = "https://github.com/Lemiti/droidtape/issues"
+Changelog = "https://github.com/Lemiti/droidtape/blob/main/CHANGELOG.md"
 
 [project.scripts]
 droidtape = "droidtape.cli:main"
@@ -28,9 +42,30 @@ packages = ["src/droidtape"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
 
 [tool.ruff]
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP"]
+select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+ignore = [
+    "S314", # Python's own XML parser already limits entity expansion and loads nothing external
+    "S603", # commands are passed as lists, never through a shell
+    "S607", # adb is found on the user's PATH on purpose
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+"spikes/**" = ["S101", "SIM115"]
+
+[tool.mypy]
+files = ["src"]
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_configs = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["adbutils.*", "uiautomator2.*"]
+ignore_missing_imports = true

@@ -1,0 +1,40 @@
+name: Bug report
+description: Report something that does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security vulnerabilities here. Follow [SECURITY.md](https://github.com/Lemiti/droidtape/blob/main/SECURITY.md).
+        Recordings, screenshots, and logs can contain personal data. Check and redact them before attaching.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. "
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      value: |
+        - droidtape version or commit:
+        - Operating system:
+        - Python version:
+        - Phone or emulator model:
+        - Android version:
+        - Agent and model, if relevant:
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error output
+      render: text

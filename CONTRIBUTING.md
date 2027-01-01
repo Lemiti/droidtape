@@ -50,7 +50,7 @@ python3 -m venv .venv
 
 ## Reporting bugs
 
-Please open an issue and include:
+Please [open an issue](https://github.com/Lemiti/droidtape/issues/new/choose) and include:
 
 - What you expected to happen and what actually happened.
 - Steps to reproduce, as minimal as possible.
@@ -69,7 +69,7 @@ Open an issue describing the problem you want to solve, not just the solution. I
 2. **Keep changes focused.** One logical change per pull request is much easier to review than a large mixed one.
 3. **Reference requirement IDs** in your pull request description when the change implements or affects a requirement (for example, "Implements FR-DEV-001").
 4. **Add or update tests** for any behavior you change (see [Testing](#testing)).
-5. **Update documentation** if user-visible behavior changes.
+5. **Update the documentation and [CHANGELOG.md](CHANGELOG.md)** if users will notice the change.
 6. **Sign off your commits** (see below).
 7. Open a pull request and describe **what** changed and **why**. Link related issues.
 
@@ -77,7 +77,7 @@ Reviewers aim to respond within about a week. This is a small project, so please
 
 ### Commit messages
 
-Write clear, imperative-mood messages: "Add device discovery", not "Added" or "Adds". Start with a short summary line (about 72 characters or fewer). Add a body when the reason for the change is not obvious.
+Use [Conventional Commits](https://www.conventionalcommits.org/) in the imperative mood, such as `feat: add device discovery` or `fix: close runs on exit`. Keep the first line to about 72 characters. Add a body when the reason for the change is not obvious.
 
 ## Commit sign-off (DCO)
 
@@ -86,7 +86,7 @@ This project uses the [Developer Certificate of Origin (DCO)](https://developerc
 Sign off by adding a `Signed-off-by` line to each commit message. Git does this for you:
 
 ```
-git commit -s -m "Add device discovery"
+git commit -s -m "feat: add device discovery"
 ```
 
 This appends a line like:
@@ -95,7 +95,7 @@ This appends a line like:
 Signed-off-by: Your Name <your.email@example.com>
 ```
 
-The name and email must match your Git configuration (`git config user.name` and `git config user.email`).
+The email must match the commit author's email; CI checks this.
 
 **Forgot to sign off?**
 
@@ -122,12 +122,16 @@ Requirements are in the SRS and design is in ADRs. Please keep the two separate:
 
 The automated test suite is intended to run **without a physical device or emulator**, using a simulated device, so that anyone (and CI) can run it. Do not write tests that require a phone to be plugged in unless they are clearly marked as optional hardware tests and skipped by default.
 
-Run both before opening a pull request:
+Run these before opening a pull request. CI runs the same checks:
 
 ```bash
 .venv/bin/pytest
 .venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/mypy
 ```
+
+If you change the viewer and have Node.js, also run `node --check src/droidtape/viewer/app.js`.
 
 ## Security issues
 

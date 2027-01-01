@@ -107,7 +107,8 @@ def compare(
         raise ValueError("Give two different folders, one for each version of the agent.")
     if expect_text is not None and not expect_text.strip():
         raise ValueError("--expect-text needs some text to look for.")
-    groups, unknown = {}, set(exclude or ())
+    groups: dict[str, list[Attempt]] = {}
+    unknown = set(exclude or ())
     for name, folder in (("before", before), ("after", after)):
         paths = list_runs(folder)
         if not paths:
@@ -118,7 +119,7 @@ def compare(
         raise ValueError(f"No such run to exclude: {', '.join(sorted(unknown))}")
     used = {name: [a for a in group if not a.left_out] for name, group in groups.items()}
     everyone = used["before"] + used["after"]
-    tasks = {}
+    tasks: dict[str, str] = {}
     for attempt in everyone:
         tasks.setdefault(_plain(attempt.task), attempt.task)
     if len(tasks) > 1 and not any_task:
@@ -458,7 +459,7 @@ def _stuck(path: Path, actions: list[Action], known: set[int]) -> list[dict]:
             for e in _parse(_tree(path, {"tree": tree}))
         )
 
-    tries = {}
+    tries: dict[tuple, list] = {}
     for action in actions:
         if action.tree and content(action.tree):
             tries.setdefault((content(action.tree), action.target, action.describe()), []).append(
@@ -757,7 +758,7 @@ def _describe_struggles(sides: dict[str, list[dict]]) -> list[str]:
 def _describe_differences(differences: list[dict]) -> list[str]:
     if not differences:
         return ["  Unknown, because no before run succeeded."]
-    groups = {}
+    groups: dict[str, list[str]] = {}
     for d in differences:
         if d["did"] and d["instead_of"]:
             text = f"step {d['step']}: {d['did']}, instead of {d['instead_of']}"

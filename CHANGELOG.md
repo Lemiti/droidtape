@@ -33,9 +33,12 @@ Changes to the recording format and the Task Spec schema are versioned separatel
 - The on-screen keyboard is hidden from agents and recordings, because its suggestions can reveal personal words.
 - Runs are closed properly when the agent's program stops droidtape with a signal, so `compare` counts them.
 - ADR-0002 (Python) and ADR-0004 (device access).
+- Type checks, formatting checks, package builds, security scanning, and dependency updates on GitHub.
+- Support and governance documents.
 
 ### Fixed
 
+- A failed attempt to read the screen no longer makes the agent's next action fail with an internal error.
 - Pop-ups and blocked apps that appear while a screenshot is being taken no longer end up in it.
 - With `--allow-app`, a screen whose UI tree cannot be read is hidden, since a blocked app could be on it.
 - Queued taps no longer carry over to a different dialog or page with the same button in the same place.

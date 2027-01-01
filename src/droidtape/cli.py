@@ -1,6 +1,7 @@
 """Command-line interface."""
 
 import argparse
+import contextlib
 import json
 import os
 import signal
@@ -81,10 +82,8 @@ def _view(args) -> None:
         raise DeviceError(f"Could not use port {args.port}: {e}. Try another --port.") from e
     with server:
         print(f"Viewing {args.runs_dir} at {server.url} (press Ctrl+C to stop)", flush=True)
-        try:
+        with contextlib.suppress(KeyboardInterrupt):
             server.serve_forever()
-        except KeyboardInterrupt:
-            pass
 
 
 def _describe_action(action: dict | None) -> str:

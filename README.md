@@ -2,7 +2,7 @@
 
 **Record, replay, and regression-test AI agents that operate Android devices.**
 
-> ⚠️ **Status: pre-alpha.** Under active development. Recording works from source only, and APIs and file formats will change. Any package published under this name is a placeholder with no functionality.
+> ⚠️ **Status: pre-alpha.** Under active development. Recording, viewing, and comparing runs work when installed from source. Replay is not built yet, and APIs and file formats will change. Any package published under this name is a placeholder with no functionality.
 
 ## Why
 
@@ -12,17 +12,19 @@ droidtape gives you a "tape" of every agent run so you can inspect it, replay it
 
 ## What it will do
 
-- **Record**: capture each step of an agent run: screenshot, UI tree, the agent's action, latency, and cost.
+Recording and comparing work today. Replay and automatic repeated runs are planned.
+
+- **Record**: capture each step of an agent run: screenshot, UI tree, the agent's action, and timing. Cost is planned.
 - **Replay**: feed a recorded run's observations back to your agent without a device, and detect the first point where the agent's behavior meaningfully diverges. (Your agent may still call its model during replay.)
 - **Regression-test**: run a task N times on a device or emulator and compare pass rate, steps, and cost against a baseline, with CI-friendly output.
-- **Diff**: see exactly where two runs diverged.
+- **Diff**: see where failed runs first went a different way from successful ones.
 
 Agents connect through the Model Context Protocol (MCP), so MCP-capable agents can be recorded without code changes. Agents that call `adb` directly will need adapting.
 
 ## Planned releases
 
-- **v0.1**: record an agent on one device and inspect the run in a simple viewer.
-- **v0.2**: run tasks repeatedly and compare pass rates.
+- **v0.1**: record an agent on one device and inspect the run in a simple viewer. Works from source.
+- **v0.2**: run tasks repeatedly and compare pass rates. Comparing runs you recorded already works; running them automatically does not.
 - **v1.0**: replay recorded observations without a device, plus the remaining required features.
 
 See the [delivery order](docs/SRS.md#81-delivery-order) for details.
@@ -127,9 +129,13 @@ In other apps, actions are refused and the screen is neither shown to the agent 
 - [Open questions](docs/open-questions.md)
 - [Design decisions](docs/decisions/)
 
-## Contributing
+## Contributing and support
 
-Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) first. Commits must be signed off (DCO). To report a security issue, see [SECURITY.md](SECURITY.md).
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) first. Commits must be signed off (DCO). 
+
+- [Getting help](SUPPORT.md)
+- [Reporting a security issue](SECURITY.md)
+- [How decisions are made](GOVERNANCE.md)
 
 ## License
 
