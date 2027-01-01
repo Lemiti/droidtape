@@ -29,6 +29,8 @@ Changes to the recording format and the Task Spec schema are versioned separatel
 - `compare` counts failed actions, cleared entries, and repeated work, and lists where they happened.
 - `compare` also reports agents stuck on one screen, text that changed without an agent action, and expected text that was on screen from the start.
 - `droidtape devices`, `runs`, and `show` commands.
+- The on-screen keyboard is hidden from agents and recordings, because its suggestions can reveal personal words.
+- Runs are closed properly when the agent's program stops droidtape with a signal, so `compare` counts them.
 - ADR-0002 (Python) and ADR-0004 (device access).
 
 ### Fixed

@@ -109,7 +109,7 @@ Decide how many runs to record before you start. Comparing again and again until
 
 Recordings contain screenshots and UI content from your device and may include personal information. Recordings are ignored by git by default; never commit recordings from a real account.
 
-The status bar and notification pop-ups are hidden by default, because they name who sent you messages.
+The status bar and notification pop-ups are hidden by default, because they name who sent you messages. The on-screen keyboard is hidden too, because it can suggest words, names, and clipboard text you used before. Agents type without it.
 
 **Limit which apps the agent can use.** By default it can use any app. Name the allowed ones with `serve --allow-app`, once per app, where `*` matches anything:
 

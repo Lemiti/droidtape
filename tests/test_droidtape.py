@@ -2,10 +2,12 @@ import asyncio
 import base64
 import io
 import json
+import signal
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import anyio
 import pytest
@@ -17,7 +19,7 @@ from droidtape.android import select_device
 from droidtape.cli import main
 from droidtape.device import DeviceError, parse_elements
 from droidtape.policy import AppPolicy
-from droidtape.privacy import StatusBarFilter
+from droidtape.privacy import KeyboardFilter, StatusBarFilter
 from droidtape.recording import list_runs, load_run
 from droidtape.server import Session, build_server
 from droidtape.settle import SettlePolicy, fingerprint, wait_until_settled
@@ -513,3 +515,74 @@ def test_cli_does_not_load_device_or_server_libraries():
         "sys.exit(any(m in sys.modules for m in ('mcp', 'uiautomator2')))"
     )
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+KEYBOARD = ('<node package="keys" bounds="{}"><node package="keys" class="T" text="Abebe"'
+            ' clickable="true" bounds="[0,800][240,880]"/><node package="keys" class="V"'
+            ' bounds="[0,880][720,1400]"/></node>')
+
+
+@pytest.mark.parametrize("bounds", ["[0,800][720,1400]", "[0,0][720,1480]"])  # some are see-through
+def test_keyboard_suggestions_never_reach_agent_or_recording(tmp_path, bounds):
+    device = SimulatedDevice(f"<h>{APP}{KEYBOARD.format(bounds)}</h>")
+    results, [run] = drive(
+        tmp_path, [("observe", {}), ("press_key", {"key": "enter"})], device)
+    shown = "".join(c.text for r in results for c in r.content if c.type == "text")
+    assert "mine" in shown and "Abebe" not in shown and "keyboard is open" in shown
+    folder = tmp_path / "runs" / run["run_id"]
+    saved = b"".join(p.read_bytes() for p in folder.rglob("*") if p.is_file())
+    assert b"mine" in saved and b"Abebe" not in saved
+    screens = [p.read_bytes() for p in folder.glob("screens/*")]
+    for screen in [*screens, base64.b64decode(results[0].content[1].data)]:
+        image = Image.open(io.BytesIO(screen)).convert("L")
+        above, keys = (image.getpixel((36, round(148 * y / 1480))) for y in (700, 1100))
+        assert above > 225 and keys < 30
+
+
+def test_keyboard_stays_covered_while_the_screen_cannot_be_read():
+    keyboard = KeyboardFilter()
+    opened, closed = f"<h>{APP}{KEYBOARD.format('[0,800][720,1400]')}</h>", f"<h>{APP}</h>"
+    for tree, covered in ((None, False), (opened, True), (None, True), ("<cut", True),
+                          (closed, False), (None, False)):
+        _, screenshot = keyboard.apply(tree, JPEG, "keys", 720, 1480)
+        assert (screenshot != JPEG) == covered
+    assert keyboard.apply(opened, JPEG, "", 720, 1480) == (opened, JPEG)  # unknown keyboard
+
+
+SERVE = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[2])
+from simulated import SimulatedDevice
+from droidtape import android, cli
+android.list_devices = lambda: []
+android.select_device = lambda *_: "sim"
+android.AndroidDevice = lambda _: SimulatedDevice()
+cli.main(["serve", "--runs-dir", sys.argv[1]])
+"""
+
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT"])
+def test_run_is_closed_when_droidtape_is_told_to_stop(tmp_path, name):
+    server = subprocess.Popen([sys.executable, "-c", SERVE, tmp_path, Path(__file__).parent],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    def send(**message):
+        server.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
+        server.stdin.flush()
+        return server.stdout.readline() if "id" in message else None
+
+    try:
+        send(id=1, method="initialize", params={
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"}})
+        send(method="notifications/initialized")
+        assert b"Started run" in send(id=2, method="tools/call", params={
+            "name": "start_run", "arguments": {"task": "t"}})
+        server.send_signal(getattr(signal, name))
+        server.wait(10)
+    finally:
+        server.kill()
+        server.communicate()
+    [path] = list_runs(tmp_path)
+    assert load_run(path)["status"] == "aborted"
