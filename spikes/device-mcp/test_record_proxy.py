@@ -1,4 +1,5 @@
 """Runs without a device: python3 -m unittest discover spikes/device-mcp"""
+
 import json
 import os
 import signal
@@ -26,9 +27,20 @@ class ProxyTest(unittest.TestCase):
         run = os.path.join(self.tmp.name, "run")
         self.log = os.path.join(run, "events.jsonl")
         self.proxy = subprocess.Popen(
-            [sys.executable, os.path.join(HERE, "record_proxy.py"), run, "tap", "--",
-             sys.executable, "-c", FAKE_SERVER],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            [
+                sys.executable,
+                os.path.join(HERE, "record_proxy.py"),
+                run,
+                "tap",
+                "--",
+                sys.executable,
+                "-c",
+                FAKE_SERVER,
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
         self.addCleanup(self.proxy.stdout.close)
 
     def call(self, i, tool):

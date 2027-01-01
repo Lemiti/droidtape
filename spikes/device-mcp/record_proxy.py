@@ -6,6 +6,7 @@ Speaks newline-delimited JSON-RPC (MCP stdio) and forwards every line unchanged.
 Each tool call is appended to RUN_DIR/events.jsonl and fsynced before its result is
 forwarded, so a crash loses at most the call in flight. Recordings are unredacted.
 """
+
 import json
 import os
 import subprocess
@@ -59,7 +60,7 @@ def main():
             log.flush()
             os.fsync(log.fileno())
 
-    server = subprocess.Popen(sys.argv[split + 1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    server = subprocess.Popen(sys.argv[split + 1 :], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     write({"type": "start", "time": time.time()})
 
     def client_to_server():
@@ -82,12 +83,18 @@ def main():
             msg = None
         if isinstance(msg, dict) and "method" not in msg and msg.get("id") in pending:
             started, params = pending.pop(msg["id"])
-            write({
-                "type": "call", "time": started, "duration": time.time() - started,
-                "tool": params["name"], "arguments": params.get("arguments", {}),
-                "is_action": params["name"] in actions,
-                "result": msg.get("result"), "error": msg.get("error"),
-            })
+            write(
+                {
+                    "type": "call",
+                    "time": started,
+                    "duration": time.time() - started,
+                    "tool": params["name"],
+                    "arguments": params.get("arguments", {}),
+                    "is_action": params["name"] in actions,
+                    "result": msg.get("result"),
+                    "error": msg.get("error"),
+                }
+            )
         sys.stdout.buffer.write(line)
         sys.stdout.buffer.flush()
     code = server.wait()

@@ -43,6 +43,8 @@ class KeyedDevice(adbutils.AdbDevice):
 
 
 class PrivateDevice(uiautomator2.Device):
+    _process: MockAdbProcess | None
+
     def __init__(self, serial: str):
         # A fresh port as well as key, so nothing left on the usual port is mistaken for ours.
         self._port = 20000 + secrets.randbelow(20000)

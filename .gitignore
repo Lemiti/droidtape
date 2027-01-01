@@ -12,14 +12,14 @@ droidtape.local.*
 !.env.example
 *.pem
 *.key
+.claude/settings.local.json
 
 # ---- Test output ---------------------------------------------------------
 test-results/
 reports/
 junit*.xml
 
-# ---- Language / tooling (stack not yet decided; covers likely candidates)
-# Python
+# ---- Python --------------------------------------------------------------
 __pycache__/
 *.py[cod]
 .venv/
@@ -32,14 +32,6 @@ dist/
 build/
 .coverage
 htmlcov/
-
-# Rust
-target/
-
-# Node / TypeScript
-node_modules/
-.npm/
-*.tsbuildinfo
 
 # ---- Editors and OS ------------------------------------------------------
 .vscode/

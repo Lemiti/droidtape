@@ -5,7 +5,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NoReturn
 
 import anyio
 from mcp.server.mcpserver import Image, MCPServer
@@ -143,14 +143,17 @@ class Session:
         return tree, None
 
     def _parse(self, tree: str | None) -> list[Element]:
-        return parse_elements(tree, self._screen.height, self._keyboard)
+        height = self._screen.height if self._screen else 0
+        return parse_elements(tree, height, self._keyboard)
 
     def _look(self, run, device, started, tree, screenshot, shown):
         """Record the screen and work out the refs of its elements."""
-        self._seen = fingerprint(tree)
-        self._screen = screen = device.screen_state()
-        blocked = screen.app if not self._policy.allows(screen.app) else (
-            self._policy.blocked_window(tree, self._keyboard)
+        screen = device.screen_state()  # first, since a failure must not leave half a look behind
+        self._seen, self._screen = fingerprint(tree), screen
+        blocked = (
+            screen.app
+            if not self._policy.allows(screen.app)
+            else self._policy.blocked_window(tree, self._keyboard)
         )
         self._withheld = bool(blocked)
         if blocked:
@@ -160,17 +163,21 @@ class Session:
         self._elements = {e.ref: e for e in self._refs.assign(self._parse(tree))}
         self._lines = {ref: e.describe() for ref, e in self._elements.items()}
         run.observation(
-            started=started, screen=vars(screen), screenshot=screenshot, tree=tree,
-            screenshot_shown=shown and screenshot is not None, withheld=self._withheld,
+            started=started,
+            screen=vars(screen),
+            screenshot=screenshot,
+            tree=tree,
+            screenshot_shown=shown and screenshot is not None,
+            withheld=self._withheld,
         )
         return screen, screenshot
 
     def _hide_private(self, tree, screenshot, screen: ScreenState):
         tree, screenshot = self._keyboard_filter.apply(
-            tree, screenshot, self._keyboard, screen.width, screen.height)
+            tree, screenshot, self._keyboard, screen.width, screen.height
+        )
         if not self._include_status_bar:
-            tree, screenshot = self._status_bar.apply(
-                tree, screenshot, screen.width, screen.height)
+            tree, screenshot = self._status_bar.apply(tree, screenshot, screen.width, screen.height)
         return tree, screenshot
 
     def _describe_screen(self, screen: ScreenState) -> str:
@@ -179,8 +186,10 @@ class Session:
 
     def _describe_elements(self, tree: str | None) -> list[str]:
         if self._withheld:
-            return [f"This screen is hidden, because only these apps are allowed: "
-                    f"{self._policy.describe()}. Press back or home, or launch an allowed app."]
+            return [
+                f"This screen is hidden, because only these apps are allowed: "
+                f"{self._policy.describe()}. Press back or home, or launch an allowed app."
+            ]
         return list(self._lines.values()) if tree else [NO_TREE]
 
     def _look_after_action(self, run, device, tree) -> str:
@@ -256,8 +265,16 @@ class Session:
                 run, device, name, params, lambda d: getattr(d, name)(*point), target, point
             )
 
-    def _perform(self, run, device, name, params, do, target: Element | None = None,
-                 point: tuple[int, int] | None = None) -> str:
+    def _perform(
+        self,
+        run,
+        device,
+        name,
+        params,
+        do,
+        target: Element | None = None,
+        point: tuple[int, int] | None = None,
+    ) -> str:
         started = time.time()
         try:
             tree, in_place = device.ui_tree(), True
@@ -268,20 +285,19 @@ class Session:
             run.action(started=started, name=name, params=params, error=str(e))
             self._fail(e)
         if blocked:
-            error = (f"{blocked} is not an allowed app. "
-                     f"Only these are: {self._policy.describe()}.")
+            error = f"{blocked} is not an allowed app. Only these are: {self._policy.describe()}."
             run.action(started=started, name=name, params=params, error=error, blocked=True)
             raise ToolError(
                 f"{name} was not done: {error} Press back or home, or launch an allowed app."
             )
         self._elements = None  # if the action fails, the screen may still have changed
-        if not in_place:
+        if target is not None and not in_place:
             self._refuse(run, device, name, params, tree, target)
         try:
             before = fingerprint(tree)
             moved_on = self._seen is not None and before != self._seen
-            if moved_on:
-                self._record_screen_before(run, tree)
+            if moved_on and self._screen is not None:
+                self._record_screen_before(run, tree, self._screen)
             started = time.time()
             do(device)
         except DeviceError as e:
@@ -315,17 +331,17 @@ class Session:
     def _wait_for_target(self, device, tree, target: Element) -> tuple[str | None, bool]:
         """Check that the target is where the agent saw it, allowing for a brief flicker."""
         deadline = time.monotonic() + self._settle.reaction
+        seen = (self._elements or {}).values()
         while True:
             now = self._parse(tree)
-            if (any(target.is_same_target(e) for e in now)
-                    and is_same_screen(self._elements.values(), now)):
+            if any(target.is_same_target(e) for e in now) and is_same_screen(seen, now):
                 return tree, True
             if time.monotonic() >= deadline:
                 return tree, False
             time.sleep(self._settle.interval)
             tree = device.ui_tree()
 
-    def _refuse(self, run, device, name, params, tree, target: Element):
+    def _refuse(self, run, device, name, params, tree, target: Element) -> NoReturn:
         error = f"{target.describe()} has changed, moved, or gone since your last look."
         run.action(started=time.time(), name=name, params=params, error=error)
         try:
@@ -334,8 +350,7 @@ class Session:
             self._fail(e)
         raise ToolError(f"{name} was not done: {error} {now}")
 
-    def _record_screen_before(self, run, tree) -> None:
-        screen = self._screen
+    def _record_screen_before(self, run, tree, screen: ScreenState) -> None:
         if self._policy.blocked_window(tree, self._keyboard):
             tree = None
         else:
@@ -356,14 +371,16 @@ class Session:
         if self._run:
             return self._run
         if cut_short := self._interrupted:  # carry on with the same task
-            run = self._start(cut_short.task, cut_short.metadata, cut_short.implicit,
-                              continues=cut_short.run_id)
+            run = self._start(
+                cut_short.task, cut_short.metadata, cut_short.implicit, continues=cut_short.run_id
+            )
             self._interrupted = None
             return run
         return self._start("", {}, implicit=True)
 
-    def _start(self, task: str, metadata: dict, implicit: bool,
-               continues: str | None = None) -> Recorder:
+    def _start(
+        self, task: str, metadata: dict, implicit: bool, continues: str | None = None
+    ) -> Recorder:
         self._run = Recorder(
             self._runs_dir,
             task=task,
@@ -385,7 +402,7 @@ class Session:
             self._run.end(status, **fields)
             self._run = None
 
-    def _fail(self, error: DeviceError):
+    def _fail(self, error: DeviceError) -> NoReturn:
         if isinstance(error, DeviceDisconnected):
             self._interrupted = self._run or self._interrupted
             self._end("errored", reason=str(error))
@@ -416,7 +433,9 @@ def build_server(session: Session) -> MCPServer:
 
     @tool()
     def start_run(
-        task: str, agent: str | None = None, model: str | None = None,
+        task: str,
+        agent: str | None = None,
+        model: str | None = None,
         tags: list[str] | None = None,
     ) -> str:
         """Start recording a run of the given task. Ends any run in progress."""
@@ -451,7 +470,7 @@ def build_server(session: Session) -> MCPServer:
         if not 0 < duration <= 10:
             raise ToolError("duration must be more than 0 and at most 10 seconds.")
         params = {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "duration": duration}
-        return session.act("swipe", params, lambda d: d.swipe(**params))
+        return session.act("swipe", params, lambda d: d.swipe(x1, y1, x2, y2, duration))
 
     @tool()
     def type_text(text: str) -> str:

@@ -57,8 +57,16 @@ class Element:
 
     @property
     def identity(self) -> tuple:
-        return (self.type, self.text, self.description, self.resource_id, self.bounds,
-                self.label, "checked" in self.states, self.context)
+        return (
+            self.type,
+            self.text,
+            self.description,
+            self.resource_id,
+            self.bounds,
+            self.label,
+            "checked" in self.states,
+            self.context,
+        )
 
     def to_dict(self) -> dict:
         fields = asdict(self)
@@ -123,7 +131,7 @@ class RefKeeper:
         self._next = 1
 
     def assign(self, elements: list[Element]) -> list[Element]:
-        known = defaultdict(deque)
+        known: defaultdict[tuple, deque[int]] = defaultdict(deque)
         for element in self._last if is_same_screen(self._last, elements) else ():
             known[element.identity].append(element.ref)
         assigned = []
@@ -147,7 +155,10 @@ _STATES = (*_INTERACTIVE, "checked", "selected", "focused", "password")
 
 def parse_bounds(value: str) -> tuple[int, int, int, int] | None:
     match = _BOUNDS.fullmatch(value)
-    return tuple(map(int, match.groups())) if match else None
+    if not match:
+        return None
+    left, top, right, bottom = map(int, match.groups())
+    return left, top, right, bottom
 
 
 def windows(xml: str | None) -> list[tuple[str, str]] | None:
@@ -162,14 +173,15 @@ def _context(window: ET.Element, screen_height: int, keyboard: str) -> str:
     package, bounds = window.get("package", ""), parse_bounds(window.get("bounds", ""))
     if not bounds or package == keyboard or bounds[3] - bounds[1] >= _DIALOG * screen_height:
         return package
-    says = (n.get("text") or n.get("content-desc") for n in window.iter("node")
-            if n.get("clickable") != "true")
+    says = (
+        n.get("text") or n.get("content-desc")
+        for n in window.iter("node")
+        if n.get("clickable") != "true"
+    )
     return "\n".join([package, *(s for s in says if s)])
 
 
-def parse_elements(
-    xml: str | None, screen_height: int = 0, keyboard: str = ""
-) -> list[Element]:
+def parse_elements(xml: str | None, screen_height: int = 0, keyboard: str = "") -> list[Element]:
     """Return the elements an agent could read or act on, numbered in document order.
 
     The screen height and keyboard package are needed to tell dialogs apart.
@@ -180,11 +192,12 @@ def parse_elements(
         root = ET.fromstring(xml)
     except ET.ParseError:
         return []
-    elements = []
-    contexts = {}
+    elements: list[Element] = []
+    contexts: dict[ET.Element, str] = {}
     for window in root:
-        contexts.update(dict.fromkeys(window.iter("node"),
-                                      _context(window, screen_height, keyboard)))
+        contexts.update(
+            dict.fromkeys(window.iter("node"), _context(window, screen_height, keyboard))
+        )
     for node in root.iter("node"):
         bounds = parse_bounds(node.get("bounds", ""))
         if not bounds:

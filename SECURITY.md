@@ -69,7 +69,8 @@ Out of scope (please report these to the relevant party instead):
 Recordings are sensitive by nature. As a user:
 
 - Treat recordings like screenshots of your device: they can contain messages, credentials, and personal data.
-- Configure redaction before recording anything real, and use a dedicated test device or test accounts where possible.
+- Use a dedicated test device and dummy accounts. Only the status bar, notification pop-ups, and the on-screen keyboard are hidden by default; passwords and other typed text are saved. General redaction is not available yet.
+- Limit which apps the agent can use with `serve --allow-app`.
 - Do not commit recordings to version control. The repository's `.gitignore` excludes the default recordings folder.
 - Review and redact a recording before sharing it in an issue or with anyone else.
 

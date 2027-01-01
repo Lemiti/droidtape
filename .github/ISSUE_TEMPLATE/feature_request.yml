@@ -1,0 +1,24 @@
+name: Feature request
+description: Describe a problem you would like droidtape to solve
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you handle this today?
+  - type: textarea
+    id: solution
+    attributes:
+      label: Possible solution
+  - type: input
+    id: requirements
+    attributes:
+      label: Related requirements
+      description: IDs from docs/SRS.md, such as FR-REC-003, if you know them.

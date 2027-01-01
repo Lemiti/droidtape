@@ -5,8 +5,18 @@ import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass
 
-_COMPARED = ("class", "package", "text", "content-desc", "resource-id", "bounds",
-             "checked", "selected", "focused", "enabled")
+_COMPARED = (
+    "class",
+    "package",
+    "text",
+    "content-desc",
+    "resource-id",
+    "bounds",
+    "checked",
+    "selected",
+    "focused",
+    "enabled",
+)
 
 
 @dataclass(frozen=True)

@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | Document ID | SRS-001 |
-| Version | 0.3 (Draft) |
-| Date | 2026-12-25 |
+| Version | 0.4 (Draft) |
+| Date | 2027-01-02 |
 | Status | Draft for implementation planning |
-| Product name | `droidtape` (**working title**, subject to change) |
-| License intent | Open source (Apache-2.0 proposed; see Open Issues) |
+| Product name | `droidtape` ([ADR-0001](decisions/0001-project-name.md)) |
+| License | Apache-2.0 |
 | Structure basis | ISO/IEC/IEEE 29148 (adapted) |
 
 ---
@@ -411,8 +411,6 @@ The following are explicitly **not** required for v1.0:
 
 | # | Issue | Related requirements |
 |---|---|---|
-| OI-1 | Final project name and conflict check against existing projects and registries. | All |
-| OI-2 | Final license selection (Apache-2.0 proposed). | NFR-OSS-001 |
 | OI-3 | Minimum supported Android version (API 28 proposed). | NFR-POR-002 |
 | OI-4 | Which two MCP-capable agent clients are the release verification targets. | NFR-POR-004 |
 | OI-5 | Default visual and structural comparison tolerances and default ignore-regions for Action Replay. | FR-RPL-006 |
@@ -422,7 +420,6 @@ The following are explicitly **not** required for v1.0:
 | OI-9 | Default redaction rules shipped with the product (e.g., password fields). | FR-REC-006 |
 | OI-10 | Handling of model-call data privacy (prompts/responses may contain sensitive content). | FR-AGI-004, FR-REC-006 |
 | OI-18 | Default tolerances for action equivalence in Observation Replay. | FR-RPL-011 |
-| OI-19 | Whether to build device access or record through an existing Android MCP server. | EI-AGT-001, FR-DEV-003, FR-DEV-004 |
 
 `docs/open-questions.md` is the full, current list.
 
@@ -485,3 +482,4 @@ Run comparison (FR-RPL-009, except cost, and part of FR-TST-010) is delivered ah
 | 0.1 | 2026-11-06 | Initial draft. |
 | 0.2 | 2026-12-24 | Deferred Action Replay and Fork to C. Added screen settling (FR-DEV-010), step boundaries (FR-REC-010), action equivalence (FR-RPL-011), assumptions A-6 and A-7, and delivery order (8.1). Proposed minimum Android version changed from API 29 to 28. |
 | 0.3 | 2026-12-25 | Moved run comparison ahead of Task Specs in the delivery order (8.1). |
+| 0.4 | 2027-01-02 | Recorded the decided name and license, and removed resolved items from Open Issues (OI-1, OI-2, OI-19). No requirement changed. |

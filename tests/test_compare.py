@@ -17,24 +17,43 @@ RIGHT, WRONG = "47x=", "47+="
 def screen(result=""):
     keys = "".join(
         f'<node class="B" text="{k}" clickable="true" bounds="[{x},{y}][{x + 90},{y + 90}]"/>'
-        for k, (x, y) in KEYS.items())
+        for k, (x, y) in KEYS.items()
+    )
     return f'<h><node class="T" text="{result}" bounds="[0,500][90,590]"/>{keys}</h>'
 
 
-def record(folder, keys=RIGHT, shows="1,081", outcome="success", status="completed",
-           task="Multiply 47 by 23", app="calc", by_point=False, shift=0, **options):
+def record(
+    folder,
+    keys=RIGHT,
+    shows="1,081",
+    outcome="success",
+    status="completed",
+    task="Multiply 47 by 23",
+    app="calc",
+    by_point=False,
+    shift=0,
+    **options,
+):
     """Record a run that presses calculator keys, then shows a result."""
     run = Recorder(folder, task=task, device=options.pop("device", DEVICE), **options)
 
     def look(tree):
-        run.observation(started=0, screen={"app": app, "width": 720}, screenshot=None,
-                        tree=tree, screenshot_shown=False)
+        run.observation(
+            started=0,
+            screen={"app": app, "width": 720},
+            screenshot=None,
+            tree=tree,
+            screenshot_shown=False,
+        )
 
     look(screen())
     for key in keys:
         x, y = KEYS[key][0] + 45 + shift, KEYS[key][1] + 45
-        element = None if by_point else {
-            "type": "B", "text": key, "description": "", "resource_id": "", "label": ""}
+        element = (
+            None
+            if by_point
+            else {"type": "B", "text": key, "description": "", "resource_id": "", "label": ""}
+        )
         run.action(started=0, name="tap", params={"element": element, "x": x, "y": y})
         look(screen(shows if key == "=" else ""))
     if status:
@@ -54,8 +73,10 @@ def folders(tmp_path):
 
 
 def fill(folders, good_before, bad_before, good_after, bad_after):
-    for folder, good, bad in ((folders[0], good_before, bad_before),
-                              (folders[1], good_after, bad_after)):
+    for folder, good, bad in (
+        (folders[0], good_before, bad_before),
+        (folders[1], good_after, bad_after),
+    ):
         for _ in range(good):
             record(folder)
         for _ in range(bad):
@@ -69,10 +90,16 @@ def test_chance_matches_known_values():
     assert chance(5, 5, 7, 7) == chance(0, 5, 0, 7) == 1
 
 
-@pytest.mark.parametrize("a, b", [
-    ([1, 2, 3, 4], [5, 6, 7, 8]), ([5, 5, 5, 6], [6, 6, 6, 6]), ([1, 9, 9], [2, 2, 3, 9, 9, 10]),
-    ([3, 3], [3, 3, 3]), ([8.5, 1.25, 7], [2.5, 2.5]),
-])
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ([1, 2, 3, 4], [5, 6, 7, 8]),
+        ([5, 5, 5, 6], [6, 6, 6, 6]),
+        ([1, 9, 9], [2, 2, 3, 9, 9, 10]),
+        ([3, 3], [3, 3, 3]),
+        ([8.5, 1.25, 7], [2.5, 2.5]),
+    ],
+)
 def test_rank_chance_matches_trying_every_split(a, b):
     def gap(chosen):
         inside = [everyone[i] for i in chosen]
@@ -93,15 +120,18 @@ def test_plausible_gap_matches_known_values():
     assert plausible_gap(10, 10, 10, 10) == pytest.approx((-0.2775, 0.2775), abs=1e-4)
 
 
-@pytest.mark.parametrize("counts, result, why", [
-    ((5, 0, 0, 5), "worse", "unusual by chance"),
-    ((0, 5, 5, 0), "better", "unusual by chance"),
-    ((3, 0, 0, 3), "unclear", "too few runs"),
-    ((4, 1, 2, 3), "unclear", "could be chance"),
-    ((4, 0, 4, 0), "no_difference_found", "equally often"),
-    ((2, 2, 2, 2), "no_difference_found", "equally often"),
-    ((3, 0, 3, 0), "unclear", "too few runs"),
-])
+@pytest.mark.parametrize(
+    "counts, result, why",
+    [
+        ((5, 0, 0, 5), "worse", "unusual by chance"),
+        ((0, 5, 5, 0), "better", "unusual by chance"),
+        ((3, 0, 0, 3), "unclear", "too few runs"),
+        ((4, 1, 2, 3), "unclear", "could be chance"),
+        ((4, 0, 4, 0), "no_difference_found", "equally often"),
+        ((2, 2, 2, 2), "no_difference_found", "equally often"),
+        ((3, 0, 3, 0), "unclear", "too few runs"),
+    ],
+)
 def test_verdict(folders, counts, result, why):
     fill(folders, *counts)
     verdict = compare(*folders)["verdict"]
@@ -122,11 +152,19 @@ def test_screen_is_believed_over_the_agent(folders):
     assert "never called end_run" in notes[left]
 
 
-@pytest.mark.parametrize("shown, expected, found", [
-    ("1,081", "1,081", True), ("= 1,081.", "1,081", True), ("Total: DONE now", "done  now", True),
-    ("11,081", "1,081", False), ("1,081,000", "1,081", False), ("1,081.5", "1,081", False),
-    ("5,081", "081", False), ("undone", "done", False),
-])
+@pytest.mark.parametrize(
+    "shown, expected, found",
+    [
+        ("1,081", "1,081", True),
+        ("= 1,081.", "1,081", True),
+        ("Total: DONE now", "done  now", True),
+        ("11,081", "1,081", False),
+        ("1,081,000", "1,081", False),
+        ("1,081.5", "1,081", False),
+        ("5,081", "081", False),
+        ("undone", "done", False),
+    ],
+)
 def test_expected_text_matches_whole_words(folders, shown, expected, found):
     record(folders[0], shows=shown)
     record(folders[1])
@@ -194,10 +232,15 @@ def test_actions_without_elements_match_within_limits():
     assert typed[0].is_same(typed[1]) and not typed[0].is_same(typed[2])
 
 
-@pytest.mark.parametrize("runs, before, after, expected", [
-    (4, "47x=", "4477x=", "more"), (4, "4477x=", "47x=", "less"),
-    (3, "47x=", "4477x=", None), (4, "47x=", "47x=", None),
-])
+@pytest.mark.parametrize(
+    "runs, before, after, expected",
+    [
+        (4, "47x=", "4477x=", "more"),
+        (4, "4477x=", "47x=", "less"),
+        (3, "47x=", "4477x=", None),
+        (4, "47x=", "47x=", None),
+    ],
+)
 def test_reports_clear_differences_in_steps(folders, capsys, runs, before, after, expected):
     for _ in range(runs):
         record(folders[0], before)
@@ -270,10 +313,17 @@ def test_cli(folders, tmp_path, capsys):
 
 def test_compares_runs_recorded_through_the_server(tmp_path):
     for name in ("before", "after"):
-        drive(tmp_path / name, [
-            ("start_run", {"task": "save it"}), ("observe", {}), ("tap", {"element": 1}),
-            ("press_key", {"key": "back"}), ("end_run", {"outcome": "success"}),
-        ], SimulatedDevice())
+        drive(
+            tmp_path / name,
+            [
+                ("start_run", {"task": "save it"}),
+                ("observe", {}),
+                ("tap", {"element": 1}),
+                ("press_key", {"key": "back"}),
+                ("end_run", {"outcome": "success"}),
+            ],
+            SimulatedDevice(),
+        )
     before, after = tmp_path / "before" / "runs", tmp_path / "after" / "runs"
     assert len(list_runs(before)) == 1
     report = compare(before, after, expect_text="save")
@@ -282,24 +332,37 @@ def test_compares_runs_recorded_through_the_server(tmp_path):
 
 def test_going_home_at_the_end_does_not_hide_the_result(tmp_path):
     result = '<h><node package="calc" text="1,081" bounds="[0,0][9,9]"/></h>'
-    for name, last in (("before", []), ("after", [("press_key", {"key": "home"})]),
-                       ("back", [("press_key", {"key": "back"})])):
+    for name, last in (
+        ("before", []),
+        ("after", [("press_key", {"key": "home"})]),
+        ("back", [("press_key", {"key": "back"})]),
+    ):
         device = SimulatedDevice(result)
 
         def leave(key, device=device):
             device.tree = result.replace("1,081", "Clock")
 
         device.press_key = leave
-        drive(tmp_path / name, [("start_run", {"task": "t"}), ("observe", {}), *last,
-                                ("end_run", {"outcome": "success"})], device)
+        drive(
+            tmp_path / name,
+            [
+                ("start_run", {"task": "t"}),
+                ("observe", {}),
+                *last,
+                ("end_run", {"outcome": "success"}),
+            ],
+            device,
+        )
     runs = {name: tmp_path / name / "runs" for name in ("before", "after", "back")}
     report = compare(runs["before"], runs["after"], expect_text="1,081")
     assert report["before"]["succeeded"] == report["after"]["succeeded"] == 1
     assert compare(runs["before"], runs["back"], expect_text="1,081")["after"]["succeeded"] == 0
 
 
-FIELD = ('<node class="EditText" text="{}" resource-id="app:id/{}" clickable="true" focused="true"'
-         ' bounds="[0,0][9,9]"/>')
+FIELD = (
+    '<node class="EditText" text="{}" resource-id="app:id/{}" clickable="true" focused="true"'
+    ' bounds="[0,0][9,9]"/>'
+)
 
 
 def type_in(folder, *moves, field="input", start=""):
@@ -307,27 +370,40 @@ def type_in(folder, *moves, field="input", start=""):
     run = Recorder(folder, task="t", device=DEVICE)
 
     def look(text, name=field):
-        run.observation(started=0, screen={"app": "calc", "width": 720}, screenshot=None,
-                        tree=f"<h>{FIELD.format(text, name)}</h>", screenshot_shown=False)
+        run.observation(
+            started=0,
+            screen={"app": "calc", "width": 720},
+            screenshot=None,
+            tree=f"<h>{FIELD.format(text, name)}</h>",
+            screenshot_shown=False,
+        )
 
     look(start)
     for key, text, *other in moves:
-        element = {"type": "B", "text": key, "description": "", "label": "",
-                   "resource_id": "app:id/bt_clear" if key == "Effacer" else "app:id/key"}
+        element = {
+            "type": "B",
+            "text": key,
+            "description": "",
+            "label": "",
+            "resource_id": "app:id/bt_clear" if key == "Effacer" else "app:id/key",
+        }
         run.action(started=0, name="tap", params={"element": element, "x": 1, "y": 1})
         look(text, *other)
     run.end("completed", outcome="success")
 
 
-@pytest.mark.parametrize("start, moves, cleared", [
-    ("1", [("C", ""), ("5", "5")], []),  # the app filled in the 1
-    ("1", [("7", "71"), ("C", ""), ("5", "5")], ["71"]),
-    ("", [("2", "2"), ("8", "28"), ("Effacer", ""), ("2", "2")], ["28"]),
-    ("", [("1", "108"), ("1", "1,081"), ("Backspace", "108"), ("Backspace", "10")], ["1,081"]),
-    ("", [("h", "hi"), ("Send", "")], []),  # sending a message empties the field too
-    ("", [("3", "3"), ("=", "9"), ("C", "")], []),  # a result, not something it typed
-    ("", [("5", "5"), ("Next", "1", "other"), ("C", "", "other")], []),
-])
+@pytest.mark.parametrize(
+    "start, moves, cleared",
+    [
+        ("1", [("C", ""), ("5", "5")], []),  # the app filled in the 1
+        ("1", [("7", "71"), ("C", ""), ("5", "5")], ["71"]),
+        ("", [("2", "2"), ("8", "28"), ("Effacer", ""), ("2", "2")], ["28"]),
+        ("", [("1", "108"), ("1", "1,081"), ("Backspace", "108"), ("Backspace", "10")], ["1,081"]),
+        ("", [("h", "hi"), ("Send", "")], []),  # sending a message empties the field too
+        ("", [("3", "3"), ("=", "9"), ("C", "")], []),  # a result, not something it typed
+        ("", [("5", "5"), ("Next", "1", "other"), ("C", "", "other")], []),
+    ],
+)
 def test_counts_only_entries_the_agent_typed_and_erased(folders, start, moves, cleared):
     type_in(folders[0], ("5", "5"))
     type_in(folders[1], *moves, start=start)
@@ -352,8 +428,13 @@ def test_failed_actions_are_counted_and_listed(folders, capsys):
     for blocked in (True, False):
         run = Recorder(folders[1], task="Multiply 47 by 23", device=DEVICE)
         for _ in range(15):
-            run.action(started=0, name="tap", params={"element": 4, "x": None, "y": None},
-                       error="gone", blocked=blocked)
+            run.action(
+                started=0,
+                name="tap",
+                params={"element": 4, "x": None, "y": None},
+                error="gone",
+                blocked=blocked,
+            )
         run.end("completed", outcome="success")
     assert main(["compare", *map(str, folders)]) == 0
     out = capsys.readouterr().out
@@ -367,27 +448,54 @@ def login(folder, *steps, page="Resend in {} s"):
 
     def look(number):
         text = page.format(60 - number)
-        run.observation(started=0, screen={"app": "web", "width": 720}, screenshot=None,
-                        screenshot_shown=False,
-                        tree=f'<h><node class="T" text="{text}" bounds="[0,500][90,590]"/></h>')
+        run.observation(
+            started=0,
+            screen={"app": "web", "width": 720},
+            screenshot=None,
+            screenshot_shown=False,
+            tree=f'<h><node class="T" text="{text}" bounds="[0,500][90,590]"/></h>',
+        )
 
     look(0)
     for number, name in enumerate(steps, 1):
-        params = {"seconds": 5} if name == "wait" else {"element": {
-            "type": "B", "text": name, "description": "", "resource_id": "", "label": ""},
-            "x": 1, "y": 1}
+        params = (
+            {"seconds": 5}
+            if name == "wait"
+            else {
+                "element": {
+                    "type": "B",
+                    "text": name,
+                    "description": "",
+                    "resource_id": "",
+                    "label": "",
+                },
+                "x": 1,
+                "y": 1,
+            }
+        )
         run.action(started=0, name="wait" if name == "wait" else "tap", params=params)
         look(number)
     run.end("aborted", reason="step limit")
 
 
-@pytest.mark.parametrize("steps, page, stuck", [
-    (["Submit", "wait"] * 4, "Resend in {} s", ["tap 'Submit' again on the same screen, 4 times"]),
-    (["Code", "Submit"] * 3, "Resend in 0:{}", ["tap 'Code' again on the same screen, 3 times"]),
-    (["Submit", "wait"] * 2, "Resend in {} s", []),  # trying once more is reasonable
-    (["wait"] * 6, "Loading", []),
-    (["More"] * 6, "Quantity {}", []),  # each tap made progress
-])
+@pytest.mark.parametrize(
+    "steps, page, stuck",
+    [
+        (
+            ["Submit", "wait"] * 4,
+            "Resend in {} s",
+            ["tap 'Submit' again on the same screen, 4 times"],
+        ),
+        (
+            ["Code", "Submit"] * 3,
+            "Resend in 0:{}",
+            ["tap 'Code' again on the same screen, 3 times"],
+        ),
+        (["Submit", "wait"] * 2, "Resend in {} s", []),  # trying once more is reasonable
+        (["wait"] * 6, "Loading", []),
+        (["More"] * 6, "Quantity {}", []),  # each tap made progress
+    ],
+)
 def test_reports_agents_stuck_on_one_screen(folders, steps, page, stuck):
     login(folders[0], "Submit")
     login(folders[1], *steps, page=page)
@@ -398,19 +506,27 @@ def test_reports_agents_stuck_on_one_screen(folders, steps, page, stuck):
     assert all(s["what"].startswith(w) for s, w in zip(found, stuck, strict=True))
 
 
-@pytest.mark.parametrize("stable, then, changed", [
-    (True, "8×3", ["'8×37' became '8×3', no action recorded"]),
-    (True, "8×37", []),
-    (False, "8×3", []),  # the last action may still have been taking effect
-])
+@pytest.mark.parametrize(
+    "stable, then, changed",
+    [
+        (True, "8×3", ["'8×37' became '8×3', no action recorded"]),
+        (True, "8×37", []),
+        (False, "8×3", []),  # the last action may still have been taking effect
+    ],
+)
 def test_reports_text_that_changed_without_the_agent(folders, stable, then, changed):
     record(folders[0], task="t")
     run = Recorder(folders[1], task="t", device=DEVICE)
     seen = {"app": "calc", "width": 720}
     run.action(started=0, name="type_text", params={"text": "8×37"})
     run.settled({"changed": True, "stable": stable, "duration": 1})
-    run.observation(started=0, screen=seen, screenshot=None, screenshot_shown=False,
-                    tree=f"<h>{FIELD.format('8×37', 'input')}</h>")
+    run.observation(
+        started=0,
+        screen=seen,
+        screenshot=None,
+        screenshot_shown=False,
+        tree=f"<h>{FIELD.format('8×37', 'input')}</h>",
+    )
     run.screen_before_action(screen=seen, tree=f"<h>{FIELD.format(then, 'input')}</h>")
     run.action(started=0, name="press_key", params={"key": "enter"})
     run.end("completed", outcome="success")

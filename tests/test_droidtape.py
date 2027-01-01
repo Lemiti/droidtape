@@ -53,13 +53,17 @@ def drive(tmp_path, calls, device=None, close=True, **options):
 
 def test_records_a_run_and_acts_on_elements(tmp_path):
     device = SimulatedDevice()
-    results, [run] = drive(tmp_path, [
-        ("start_run", {"task": "save it", "agent": "test"}),
-        ("observe", {}),
-        ("tap", {"element": 1}),
-        ("observe", {"include_screenshot": False}),
-        ("end_run", {"outcome": "success"}),
-    ], device)
+    results, [run] = drive(
+        tmp_path,
+        [
+            ("start_run", {"task": "save it", "agent": "test"}),
+            ("observe", {}),
+            ("tap", {"element": 1}),
+            ("observe", {"include_screenshot": False}),
+            ("end_run", {"outcome": "success"}),
+        ],
+        device,
+    )
     assert not any(r.is_error for r in results)
     assert [c.type for c in results[1].content] == ["text", "image"]
     assert "[1] Button text='Save' id=app:id/save (100,200)-(300,280)" in results[1].content[0].text
@@ -76,13 +80,17 @@ def test_records_a_run_and_acts_on_elements(tmp_path):
 
 def test_refs_survive_actions_and_failures_are_recorded(tmp_path):
     device = SimulatedDevice()
-    results, [run] = drive(tmp_path, [
-        ("observe", {}),
-        ("tap", {"element": 99}),
-        ("press_key", {"key": "back"}),
-        ("tap", {"element": 1}),
-        ("tap", {"x": 5}),
-    ], device)
+    results, [run] = drive(
+        tmp_path,
+        [
+            ("observe", {}),
+            ("tap", {"element": 99}),
+            ("press_key", {"key": "back"}),
+            ("tap", {"element": 1}),
+            ("tap", {"x": 5}),
+        ],
+        device,
+    )
     assert [r.is_error for r in results] == [False, True, False, False, True]
     assert [c for c in device.calls if c[0] == "tap"] == [("tap", 200, 240)]
     actions = [s["action"] for s in run["steps"] if s["action"]]
@@ -98,12 +106,16 @@ def test_implicit_run_and_abandoned_explicit_run(tmp_path):
 
 def test_disconnect_keeps_steps_and_marks_run_errored(tmp_path):
     device = SimulatedDevice()
-    results, [run] = drive(tmp_path, [
-        ("observe", {}),
-        ("press_key", {"key": "home"}),
-        lambda: setattr(device, "connected", False),
-        ("press_key", {"key": "back"}),
-    ], device)
+    results, [run] = drive(
+        tmp_path,
+        [
+            ("observe", {}),
+            ("press_key", {"key": "home"}),
+            lambda: setattr(device, "connected", False),
+            ("press_key", {"key": "back"}),
+        ],
+        device,
+    )
     assert results[-1].is_error and "disconnected" in results[-1].content[0].text
     assert run["status"] == "errored" and "disconnected" in run["reason"]
     assert [s["action"]["ok"] for s in run["steps"]] == [True, False]
@@ -238,9 +250,15 @@ def test_a_screen_that_returns_to_the_last_look_is_not_called_changed(tmp_path):
     device = PopUp()
     usual = device.tree
     other = usual.replace('content-desc="Name"', 'content-desc="Pop-up"')
-    results, _ = drive(tmp_path, [
-        ("observe", {}), lambda: setattr(device, "tree", other), ("tap", {"element": 1}),
-    ], device)
+    results, _ = drive(
+        tmp_path,
+        [
+            ("observe", {}),
+            lambda: setattr(device, "tree", other),
+            ("tap", {"element": 1}),
+        ],
+        device,
+    )
     text = results[1].content[0].text
     assert "The screen changed" not in text and "check that the action had an effect" in text
 
@@ -259,9 +277,12 @@ def test_queued_taps_hit_the_right_keys_when_an_element_appears(tmp_path):
             display = node(f"typed {self.pressed}", 0) + (
                 node("preview", 100) if len(self.pressed) == 1 else ""
             )
-            return "<h>" + display + "".join(
-                node(k, 200 + 100 * i) for i, k in enumerate(keys)
-            ) + "</h>"
+            return (
+                "<h>"
+                + display
+                + "".join(node(k, 200 + 100 * i) for i, k in enumerate(keys))
+                + "</h>"
+            )
 
         def tap(self, x, y):
             super().tap(x, y)
@@ -269,10 +290,17 @@ def test_queued_taps_hit_the_right_keys_when_an_element_appears(tmp_path):
 
     device = Calculator()
     # Refs from the first look: [1] display, [2] "1", [3] "2", [4] "3".
-    results, _ = drive(tmp_path, [
-        ("observe", {}), ("tap", {"element": 2}), ("tap", {"element": 3}), ("tap", {"element": 4}),
-        ("tap", {"element": 1}),
-    ], device)
+    results, _ = drive(
+        tmp_path,
+        [
+            ("observe", {}),
+            ("tap", {"element": 2}),
+            ("tap", {"element": 3}),
+            ("tap", {"element": 4}),
+            ("tap", {"element": 1}),
+        ],
+        device,
+    )
     assert device.pressed == "123"
     assert "preview" in results[1].content[0].text and "Gone: [1]" in results[1].content[0].text
     assert results[4].is_error and "is not on the screen now" in results[4].content[0].text
@@ -292,10 +320,9 @@ def test_actions_sent_together_run_in_order():
             return "done"
 
     async def go(session):
-        async with Client(build_server(session)) as client:
-            async with anyio.create_task_group() as together:
-                for x in range(20):
-                    together.start_soon(client.call_tool, "tap", {"x": x, "y": 0})
+        async with Client(build_server(session)) as client, anyio.create_task_group() as together:
+            for x in range(20):
+                together.start_soon(client.call_tool, "tap", {"x": x, "y": 0})
 
     for _ in range(20):
         session = StubSession()
@@ -309,13 +336,17 @@ def test_moved_element_is_not_tapped(tmp_path):
     swapped = device.tree.replace("Save", "Delete")  # same place, different button
     for number, tree in enumerate((shifted, swapped, None)):
         device = SimulatedDevice()
-        results, [run] = drive(tmp_path / str(number), [
-            ("observe", {}),
-            lambda device=device, tree=tree: setattr(device, "tree", tree),
-            ("tap", {"element": 1}),
-            ("tap", {"element": 1}),  # the old ref stays refused
-            ("tap", {"element": 3}),  # the new one, after refs 1 and 2
-        ], device)
+        results, [run] = drive(
+            tmp_path / str(number),
+            [
+                ("observe", {}),
+                lambda device=device, tree=tree: setattr(device, "tree", tree),
+                ("tap", {"element": 1}),
+                ("tap", {"element": 1}),  # the old ref stays refused
+                ("tap", {"element": 3}),  # the new one, after refs 1 and 2
+            ],
+            device,
+        )
         refused, again, retried = results[1:]
         assert again.is_error
         assert refused.is_error and "was not done" in refused.content[0].text
@@ -329,21 +360,31 @@ def test_moved_element_is_not_tapped(tmp_path):
 
 
 def page(bounds, *texts, button="OK"):
-    rows = "".join(f'<node text="{t}" bounds="[30,{900 + 50 * i}][690,{950 + 50 * i}]"/>'
-                   for i, t in enumerate(texts))
-    return (f'<h><node package="com.example" bounds="{bounds}">{rows}'
-            f'<node text="Cancel" clickable="true" bounds="[30,1300][300,1400]"/>'
-            f'<node text="{button}" clickable="true" bounds="[400,1300][690,1400]"/></node></h>')
+    rows = "".join(
+        f'<node text="{t}" bounds="[30,{900 + 50 * i}][690,{950 + 50 * i}]"/>'
+        for i, t in enumerate(texts)
+    )
+    return (
+        f'<h><node package="com.example" bounds="{bounds}">{rows}'
+        f'<node text="Cancel" clickable="true" bounds="[30,1300][300,1400]"/>'
+        f'<node text="{button}" clickable="true" bounds="[400,1300][690,1400]"/></node></h>'
+    )
 
 
-@pytest.mark.parametrize("first, second", [
-    (page("[24,880][696,1456]", "Discard draft?"), page("[24,880][696,1456]", "Delete ALL?")),
-    (page("[0,0][720,1480]", "Step 1", "Name", "Age"),
-     page("[0,0][720,1480]", "Step 2", "Card", "Date")),
-])
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        (page("[24,880][696,1456]", "Discard draft?"), page("[24,880][696,1456]", "Delete ALL?")),
+        (
+            page("[0,0][720,1480]", "Step 1", "Name", "Age"),
+            page("[0,0][720,1480]", "Step 2", "Card", "Date"),
+        ),
+    ],
+)
 @pytest.mark.parametrize("seen_by_agent", [True, False])
 def test_queued_tap_does_not_carry_over_to_another_dialog_or_page(
-        tmp_path, first, second, seen_by_agent):
+    tmp_path, first, second, seen_by_agent
+):
     class Dialogs(SimulatedDevice):
         def tap(self, x, y):
             super().tap(x, y)
@@ -351,8 +392,9 @@ def test_queued_tap_does_not_carry_over_to_another_dialog_or_page(
 
     device = Dialogs(first)
     ok = first.count("text=")
-    change = [("tap", {"element": ok})] if seen_by_agent else [
-        lambda: setattr(device, "tree", second)]
+    change = (
+        [("tap", {"element": ok})] if seen_by_agent else [lambda: setattr(device, "tree", second)]
+    )
     results, _ = drive(tmp_path, [("observe", {}), *change, ("tap", {"element": ok})], device)
     assert results[-1].is_error
     assert len([c for c in device.calls if c[0] == "tap"]) == seen_by_agent
@@ -398,15 +440,45 @@ def test_flicker_before_a_tap_is_waited_out(tmp_path):
 def test_screen_that_changed_before_an_action_is_recorded(tmp_path):
     device = SimulatedDevice()
     other = device.tree.replace('content-desc="Name"', 'content-desc="Pop-up"')
-    results, [run] = drive(tmp_path, [
-        ("observe", {}), lambda: setattr(device, "tree", other), ("tap", {"element": 1}),
-        ("tap", {"element": 1}),
-    ], device)
+    results, [run] = drive(
+        tmp_path,
+        [
+            ("observe", {}),
+            lambda: setattr(device, "tree", other),
+            ("tap", {"element": 1}),
+            ("tap", {"element": 1}),
+        ],
+        device,
+    )
     assert "had changed since your last look" in results[1].content[0].text
     assert "had changed" not in results[2].content[0].text
     first, second = run["steps"][:2]
     saved = tmp_path / "runs" / run["run_id"] / first["just_before"]["tree"]
     assert "Pop-up" in saved.read_text() and second["just_before"] is None
+
+
+def test_a_look_that_fails_halfway_does_not_break_the_next_action(tmp_path):
+    class FailsOnce(SimulatedDevice):
+        failed = False
+
+        def screen_state(self):
+            if not self.failed:
+                self.failed = True
+                raise DeviceError("Could not read the screen.")
+            return super().screen_state()
+
+    device = FailsOnce()
+
+    def screen_changes():
+        device.tree = device.tree.replace("Save", "Saved")
+
+    (look, press), [run] = drive(
+        tmp_path, [("observe", {}), screen_changes, ("press_key", {"key": "home"})], device
+    )
+    assert look.is_error and "Could not read the screen" in look.content[0].text
+    assert not press.is_error, press.content[0].text
+    assert ("press_key", "home") in device.calls
+    assert run["steps"][0]["action"]["ok"]
 
 
 def test_only_changed_elements_are_repeated(tmp_path):
@@ -517,16 +589,17 @@ def test_cli_does_not_load_device_or_server_libraries():
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
 
 
-KEYBOARD = ('<node package="keys" bounds="{}"><node package="keys" class="T" text="Abebe"'
-            ' clickable="true" bounds="[0,800][240,880]"/><node package="keys" class="V"'
-            ' bounds="[0,880][720,1400]"/></node>')
+KEYBOARD = (
+    '<node package="keys" bounds="{}"><node package="keys" class="T" text="Abebe"'
+    ' clickable="true" bounds="[0,800][240,880]"/><node package="keys" class="V"'
+    ' bounds="[0,880][720,1400]"/></node>'
+)
 
 
 @pytest.mark.parametrize("bounds", ["[0,800][720,1400]", "[0,0][720,1480]"])  # some are see-through
 def test_keyboard_suggestions_never_reach_agent_or_recording(tmp_path, bounds):
     device = SimulatedDevice(f"<h>{APP}{KEYBOARD.format(bounds)}</h>")
-    results, [run] = drive(
-        tmp_path, [("observe", {}), ("press_key", {"key": "enter"})], device)
+    results, [run] = drive(tmp_path, [("observe", {}), ("press_key", {"key": "enter"})], device)
     shown = "".join(c.text for r in results for c in r.content if c.type == "text")
     assert "mine" in shown and "Abebe" not in shown and "keyboard is open" in shown
     folder = tmp_path / "runs" / run["run_id"]
@@ -542,8 +615,14 @@ def test_keyboard_suggestions_never_reach_agent_or_recording(tmp_path, bounds):
 def test_keyboard_stays_covered_while_the_screen_cannot_be_read():
     keyboard = KeyboardFilter()
     opened, closed = f"<h>{APP}{KEYBOARD.format('[0,800][720,1400]')}</h>", f"<h>{APP}</h>"
-    for tree, covered in ((None, False), (opened, True), (None, True), ("<cut", True),
-                          (closed, False), (None, False)):
+    for tree, covered in (
+        (None, False),
+        (opened, True),
+        (None, True),
+        ("<cut", True),
+        (closed, False),
+        (None, False),
+    ):
         _, screenshot = keyboard.apply(tree, JPEG, "keys", 720, 1480)
         assert (screenshot != JPEG) == covered
     assert keyboard.apply(opened, JPEG, "", 720, 1480) == (opened, JPEG)  # unknown keyboard
@@ -564,8 +643,11 @@ cli.main(["serve", "--runs-dir", sys.argv[1]])
 
 @pytest.mark.parametrize("name", ["SIGTERM", "SIGINT"])
 def test_run_is_closed_when_droidtape_is_told_to_stop(tmp_path, name):
-    server = subprocess.Popen([sys.executable, "-c", SERVE, tmp_path, Path(__file__).parent],
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    server = subprocess.Popen(
+        [sys.executable, "-c", SERVE, tmp_path, Path(__file__).parent],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
 
     def send(**message):
         server.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
@@ -573,12 +655,19 @@ def test_run_is_closed_when_droidtape_is_told_to_stop(tmp_path, name):
         return server.stdout.readline() if "id" in message else None
 
     try:
-        send(id=1, method="initialize", params={
-            "protocolVersion": "2025-06-18", "capabilities": {},
-            "clientInfo": {"name": "test", "version": "1"}})
+        send(
+            id=1,
+            method="initialize",
+            params={
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1"},
+            },
+        )
         send(method="notifications/initialized")
-        assert b"Started run" in send(id=2, method="tools/call", params={
-            "name": "start_run", "arguments": {"task": "t"}})
+        assert b"Started run" in send(
+            id=2, method="tools/call", params={"name": "start_run", "arguments": {"task": "t"}}
+        )
         server.send_signal(getattr(signal, name))
         server.wait(10)
     finally:
