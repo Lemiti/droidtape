@@ -28,6 +28,7 @@ Changes to the recording format and the Task Spec schema are versioned separatel
 - `droidtape compare`, which says whether a group of runs is better or worse than another, or that it cannot tell (FR-RPL-009, and part of FR-TST-010).
 - `compare` counts failed actions, cleared entries, and repeated work, and lists where they happened.
 - `compare` also reports agents stuck on one screen, text that changed without an agent action, and expected text that was on screen from the start.
+- `droidtape view` marks steps worth a look and shows the screens before and after them side by side, with what the agent had seen.
 - `droidtape devices`, `runs`, and `show` commands.
 - The on-screen keyboard is hidden from agents and recordings, because its suggestions can reveal personal words.
 - Runs are closed properly when the agent's program stops droidtape with a signal, so `compare` counts them.

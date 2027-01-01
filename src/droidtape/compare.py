@@ -28,6 +28,7 @@ ERASER_ID = re.compile(r"(?:^|_)(?:clear|del|delete|backspace|erase)(?:_|$)", re
 ERASER_LABEL = re.compile(r"C|AC|CE|⌫|clear|delete|backspace", re.IGNORECASE)
 # Clocks and countdowns, such as 0:28 or "28 s", which tick while nothing else happens.
 TICKING = re.compile(r"\d+(?::\d\d)+|\d+(?=\s?s(?:ec(?:ond)?s?)?\b)", re.IGNORECASE)
+DAMAGED = (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError)
 CALL_SCREENS = ("incallui", "com.google.android.dialer")
 _parse = functools.lru_cache(maxsize=256)(parse_elements)  # each check looks at the same screens
 
@@ -191,7 +192,7 @@ def _attempt(path: Path, expect_text: str | None, exclude) -> Attempt:
         attempt.model = run["metadata"].get("model") or ""
         attempt.actions = _actions(path, run)
         attempt.struggles = _struggles(path, run, attempt.actions)
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+    except DAMAGED:
         attempt.left_out = "the recording cannot be read"
         return attempt
     if path.name in exclude:
@@ -298,6 +299,14 @@ def _actions(path: Path, run: dict) -> list[Action]:
                     action.target = (element["type"], element["resource_id"], name)
         actions.append(action)
     return actions
+
+
+def struggles(path: Path, run: dict) -> list[dict]:
+    """Return signs of trouble in a loaded run, or none if its screens cannot be read."""
+    try:
+        return _struggles(path, run, _actions(path, run))
+    except DAMAGED:
+        return []
 
 
 def _struggles(path: Path, run: dict, actions: list[Action]) -> list[dict]:
@@ -423,10 +432,13 @@ def _changed(path: Path, run: dict) -> list[dict]:
         looks = [*step["observations"], *filter(None, [step["just_before"]])]
         fields = [_active_field(_tree(path, look)) for look in looks]
         # If the screen was still moving, the first change may be the last action's doing.
-        for old, new in list(zip(fields, fields[1:], strict=False))[0 if settled else 1:]:
+        for look in range(0 if settled else 1, len(looks) - 1):
+            old, new = fields[look], fields[look + 1]
             if old and new and old[0] == new[0] and _bare(old[1]) != _bare(new[1]):
                 found.append({"kind": "changed", "step": number,
-                              "what": f"{old[1]!r} became {new[1]!r} with no agent action"})
+                              "what": f"{old[1]!r} became {new[1]!r}, no action recorded",
+                              "look": look,  # the last look with the old text
+                              "seen": look + 1 < len(step["observations"])})
         settled = not step["settled"] or step["settled"]["stable"]
     return found
 

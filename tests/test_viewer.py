@@ -6,6 +6,7 @@ import pytest
 from simulated import JPEG
 from test_droidtape import drive
 
+from droidtape.recording import Recorder
 from droidtape.viewer import ViewerServer
 
 
@@ -62,3 +63,28 @@ def test_page_loads_nothing_from_elsewhere(viewer):
         assert response.status == 200
         assert "default-src 'none'" in response.headers["Content-Security-Policy"]
         assert b"https://" not in body and b"innerHTML" not in body
+
+
+def test_viewer_flags_steps_and_survives_missing_screens(viewer):
+    get, run, server = viewer
+    recorder = Recorder(server.runs_dir, task="t", device={})
+    seen = {"app": "calc", "width": 720, "height": 1480}
+
+    def field(text):
+        return (f'<h><node class="EditText" text="{text}" clickable="true" focused="true" '
+                'bounds="[0,0][9,9]"/></h>')
+
+    for text in ("8×37", "8×3"):
+        recorder.observation(started=0, screen=seen, screenshot=JPEG, tree=field(text),
+                             screenshot_shown=False)
+    recorder.screen_before_action(screen=seen, tree=field("8×"))
+    recorder.action(started=0, name="press_key", params={"key": "enter"})
+    recorder.end("completed", outcome="success")
+    path = f"/api/runs/{recorder.run_id}"
+    found = json.loads(get(path)[1])["struggles"]
+    assert [(s["kind"], s["step"], s["look"], s["seen"]) for s in found] == [
+        ("changed", 1, 0, True), ("changed", 1, 1, False)]
+    assert json.loads(get(f"/api/runs/{run['run_id']}")[1])["struggles"] == []
+    next((recorder.path / "trees").iterdir()).unlink()
+    response, body = get(path)
+    assert response.status == 200 and json.loads(body)["struggles"] == []

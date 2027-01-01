@@ -34,6 +34,7 @@ td.nowrap { white-space: nowrap; }
 
 .run { display: grid; gap: 20px; margin-top: 16px; align-items: start;
   grid-template-columns: minmax(200px, 280px) minmax(240px, 380px) minmax(260px, 1fr); }
+.run.wide { grid-template-columns: minmax(180px, 240px) minmax(420px, 680px) minmax(220px, 1fr); }
 .steps { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 190px); overflow-y: auto;
   border: 1px solid var(--line); background: var(--panel); }
 .steps button { display: grid; grid-template-columns: 2.2em 1fr; width: 100%; padding: 8px 10px;
@@ -46,6 +47,15 @@ td.nowrap { white-space: nowrap; }
 .steps .what { overflow-wrap: anywhere; }
 .steps small { display: block; color: var(--muted); }
 .steps small.bad { color: var(--bad); }
+.steps small.flag, dd.flag { color: var(--mark); }
+
+figure { margin: 0; }
+figcaption { margin-bottom: 6px; overflow-wrap: anywhere; }
+figcaption span { display: block; font-size: 13px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.pair figure { display: grid; grid-row: span 2; grid-template-rows: subgrid; align-items: start; }
+.flagged { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--mark);
+  background: var(--selected); overflow-wrap: anywhere; }
 
 .screen { position: relative; border: 1px solid var(--line); background: var(--panel); }
 .screen img { display: block; width: 100%; height: auto; }
@@ -66,8 +76,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .elements li.target { box-shadow: inset 3px 0 var(--mark); }
 .elements small { color: var(--muted); }
 
-@media (max-width: 860px) {
-  .run { grid-template-columns: 1fr; }
+@media (max-width: 940px) {
+  .run, .run.wide { grid-template-columns: 1fr; }
   .steps { max-height: 34vh; }
   .screen { max-width: 380px; }
+  .pair { max-width: 680px; }
 }

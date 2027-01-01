@@ -7,6 +7,7 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from ..compare import struggles
 from ..device import parse_elements
 from ..recording import list_runs, load_run, summarize
 
@@ -45,7 +46,8 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/runs":
             self._json([summarize(p) for p in list_runs(runs_dir)])
         elif match := _RUN.fullmatch(path):
-            self._json(load_run(runs_dir / match[1]))
+            run = load_run(runs_dir / match[1])
+            self._json(run | {"struggles": struggles(runs_dir / match[1], run)})
         elif match := _SCREEN.fullmatch(path):
             self._send(200, "image/jpeg", (runs_dir / match[1] / match[2]).read_bytes())
         elif match := _TREE.fullmatch(path):

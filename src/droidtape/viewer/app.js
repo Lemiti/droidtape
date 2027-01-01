@@ -67,7 +67,16 @@ function describe(action) {
   }
 }
 
-function stepNote(step) {
+const FLAGS = {
+  changed: "Text changed, no action recorded", cleared: "Erased what it had typed",
+  repeated: "Repeats earlier work from here", stuck: "Same action on the same screen",
+};
+// Failed actions are left out, because every step already shows whether it failed.
+const flagsOf = (index) => run.struggles.filter((s) => s.step === index + 1 && FLAGS[s.kind]);
+
+function stepNote(step, index) {
+  const flag = flagsOf(index)[0];
+  if (flag) return [FLAGS[flag.kind], "flag"];
   if (step.action && !step.action.ok) return [step.action.blocked ? "Blocked: app not allowed" : "Failed", "bad"];
   if (step.just_before) return ["Screen had already changed", ""];
   if (step.settled && step.settled.changed === false) return ["No lasting change", ""];
@@ -105,7 +114,7 @@ function showRun() {
   crumb.textContent = run.run_id;
   document.title = `${run.task || run.run_id} - droidtape`;
   const steps = run.steps.map((step, i) => {
-    const note = stepNote(step);
+    const note = stepNote(step, i);
     return el("li", {}, el("button", { type: "button", onclick: () => go(i) },
       el("span", { class: "n" }, String(i + 1)),
       el("span", { class: "what" }, describe(step.action),
@@ -124,7 +133,7 @@ function showRun() {
       ? el("div", { class: "run" }, el("div", {},
         el("ol", { class: "steps", "aria-label": "Steps" }, ...steps),
         el("p", { class: "note" }, "Use the ← and → keys to change step.")),
-        el("div", { id: "screen", class: "screen" }), el("div", { id: "details" }))
+        el("div", { id: "screens" }), el("div", { id: "details" }))
       : el("p", { class: "note" }, "This run has no steps."));
 }
 
@@ -147,9 +156,45 @@ function overlay(action, screen) {
   return box;
 }
 
-function facts(step, seen) {
+function whatAgentSaw(seen) {
+  if (seen.withheld) return "Hidden from the agent";
+  if (!seen.tree) return seen.screenshot_shown ? "Agent saw the screenshot only" : "Agent could not read this screen";
+  return seen.screenshot_shown ? "Agent saw the text and the screenshot" : "Agent saw the text, not the screenshot";
+}
+
+function picture(seen, title, missing, marks = null, caption = null) {
+  return el("figure", {},
+    title && el("figcaption", {}, el("strong", {}, title), seen && el("span", { class: "note" }, caption || whatAgentSaw(seen))),
+    el("div", { class: "screen" }, ...(seen && seen.screenshot
+      ? [el("img", { src: `api/runs/${run.run_id}/${seen.screenshot}`, width: seen.screen.width,
+        height: seen.screen.height, alt: title || `Screen before step ${selected + 1}` }), marks]
+      : [el("p", { class: "note" }, seen && seen.withheld
+        ? "This app was not allowed, so its screen was not shown to the agent or saved."
+        : seen ? "No screenshot was saved for this step." : missing)])));
+}
+
+// The screens on either side of a flagged step, and what the agent knew when it acted.
+function pair(step, flag, seen, marks) {
+  const next = run.steps[selected + 1];
+  const after = next && next.observations[0];
+  const missing = "The agent did not look at the screen before this action.";
+  const none = "The agent did not look at the screen right after this.";
+  if (flag.kind === "changed" && flag.seen) {
+    return [el("p", { class: "flagged" }, `${flag.what}. The agent saw the new text before its next action.`),
+      el("div", { class: "pair" }, picture(step.observations[flag.look], "Before the change", missing),
+        picture(step.observations[flag.look + 1], "Next look", none,
+          flag.look + 2 === step.observations.length ? marks : null))];
+  }
+  const unseen = flag.kind === "changed" ? ". The agent had not seen the new text when it acted." : "";
+  return [el("p", { class: "flagged" }, flag.what + unseen),
+    el("div", { class: "pair" }, picture(seen, "Agent’s last look", missing, marks),
+      picture(after, `After: ${describe(step.action)}`, none, null, after && `Then: ${whatAgentSaw(after).toLowerCase()}`))];
+}
+
+function facts(step, seen, flag) {
   const rows = [];
   const add = (name, value, style = null) => rows.push(el("dt", {}, name), el("dd", { class: style }, value));
+  for (const s of flagsOf(selected)) if (s !== flag) add("Also", s.what, "flag");
   const a = step.action;
   if (a) {
     add("Action", describe(a));
@@ -185,22 +230,15 @@ function showStep() {
     } else button.removeAttribute("aria-current");
   });
 
-  const screen = document.getElementById("screen");
+  const screens = document.getElementById("screens");
   const details = document.getElementById("details");
   const marks = seen ? overlay(step.action, seen.screen) : null;
-  if (seen && seen.screenshot) {
-    screen.replaceChildren(el("img", {
-      src: `${base}/${seen.screenshot}`, width: seen.screen.width, height: seen.screen.height,
-      alt: `Screen before step ${selected + 1}`,
-    }), marks);
-  } else {
-    screen.replaceChildren(el("p", { class: "note" }, seen && seen.withheld
-      ? "This app was not allowed, so its screen was not shown to the agent or saved."
-      : seen
-      ? "No screenshot was saved for this step."
-      : "The agent did not look at the screen before this action."));
-  }
-  details.replaceChildren(facts(step, seen));
+  const flags = flagsOf(selected);
+  const flag = flags.find((s) => s.kind === "changed") || flags[0];
+  screens.parentElement.classList.toggle("wide", Boolean(flag));
+  screens.replaceChildren(...(flag ? pair(step, flag, seen, marks)
+    : [picture(seen, null, "The agent did not look at the screen before this action.", marks)]));
+  details.replaceChildren(facts(step, seen, flag));
   if (!seen) return;
   if (!seen.tree) {
     details.append(el("p", { class: "note" }, seen.withheld
