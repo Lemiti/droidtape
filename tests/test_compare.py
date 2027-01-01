@@ -399,7 +399,7 @@ def test_reports_agents_stuck_on_one_screen(folders, steps, page, stuck):
 
 
 @pytest.mark.parametrize("stable, then, changed", [
-    (True, "8×3", ["'8×37' became '8×3' with no agent action"]),
+    (True, "8×3", ["'8×37' became '8×3', no action recorded"]),
     (True, "8×37", []),
     (False, "8×3", []),  # the last action may still have been taking effect
 ])

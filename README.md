@@ -64,7 +64,7 @@ Give your agent a task, then look at what it did:
 .venv/bin/droidtape view --runs-dir /path/to/runs
 ```
 
-`view` prints a local web address where you can step through each run, with every tap marked on the screenshot. It works offline and only accepts connections from your computer.
+`view` prints a local web address where you can step through each run, with every tap marked on the screenshot. Steps worth a look, such as text that changed with no action recorded, show the screens before and after side by side, and what the agent had seen. It works offline and only accepts connections from your computer.
 
 On first use, droidtape copies two files to `/data/local/tmp` on the device: `u2.apk`, a helper from the [uiautomator2](https://github.com/openatx/uiautomator2) project, and `droidtape-launcher.jar`, which starts it. Neither is installed as an app. To remove them, run `adb shell rm /data/local/tmp/u2.apk /data/local/tmp/droidtape-launcher.jar`.
 
