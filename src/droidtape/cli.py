@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import os
+import signal
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +25,11 @@ def _devices(args) -> None:
         print(f"{d['serial']}  {d['state']}  {d['model']}  Android {d['android_version'] or '?'}")
 
 
+def _on_stop(action) -> None:
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, action)
+
+
 def _serve(args) -> None:
     from .android import AndroidDevice, list_devices, select_device
     from .policy import AppPolicy
@@ -35,10 +42,20 @@ def _serve(args) -> None:
         include_status_bar=args.include_status_bar,
         policy=AppPolicy(args.allow_app),
     )
+
+    def close():
+        _on_stop(signal.SIG_IGN)  # closing twice at once would never finish
+        session.close()
+
+    def stop(number, _):
+        close()
+        os._exit(128 + number)  # a normal exit would wait for input that may never come
+
+    _on_stop(stop)  # some agents' programs stop droidtape this way when they finish
     try:
         build_server(session).run()
     finally:
-        session.close()
+        close()
 
 
 def _runs(args) -> None:

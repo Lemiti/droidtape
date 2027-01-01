@@ -24,7 +24,7 @@ from .device import (
     windows,
 )
 from .policy import AppPolicy
-from .privacy import StatusBarFilter
+from .privacy import KeyboardFilter, StatusBarFilter
 from .recording import Recorder
 from .settle import SettlePolicy, fingerprint, wait_until_settled
 
@@ -38,8 +38,10 @@ elements, then try again.
 Call observe when you need a screenshot, for example for content missing from the elements.
 Slow content may still be loading, so wait if something is missing.
 The status bar is normally hidden. Use press_key for back and home.
+The on-screen keyboard is hidden and blacked out in screenshots. Use type_text instead.
 You may be limited to certain apps. Other apps are hidden and cannot be used.
 """
+KEYBOARD_OPEN = "The keyboard is open but hidden; use type_text, or press back to close it."
 SAME_ELEMENTS = (
     "The elements and their refs are the same as before, so check that the action had an effect."
 )
@@ -67,6 +69,7 @@ class Session:
         self._interrupted: Recorder | None = None  # the run a lost device cut short
         self._include_status_bar = include_status_bar
         self._status_bar = StatusBarFilter()
+        self._keyboard_filter = KeyboardFilter()
         self._seen: tuple | None = None  # fingerprint of the screen the agent last saw
         self._screen: ScreenState | None = None
         self._refs = RefKeeper()
@@ -118,7 +121,7 @@ class Session:
                 screen, screenshot = self._look(run, device, started, tree, screenshot, shown=True)
             except DeviceError as e:
                 self._fail(e)
-            lines = [_describe_screen(screen), *self._describe_elements(tree)]
+            lines = [self._describe_screen(screen), *self._describe_elements(tree)]
             content: list = ["\n".join(lines)]
             if screenshot:
                 content.append(Image(data=screenshot, format="jpeg"))
@@ -132,8 +135,6 @@ class Session:
         What to hide is worked out from the tree, so a pop-up that arrived or left in between
         would go unnoticed. Returns the latest tree, and no screenshot if windows keep changing.
         """
-        if self._include_status_bar and not self._policy.allowed:
-            return tree, device.screenshot()  # nothing to hide
         for _ in range(CAPTURES):
             before, screenshot = windows(tree), device.screenshot()
             tree = device.ui_tree()
@@ -154,10 +155,8 @@ class Session:
         self._withheld = bool(blocked)
         if blocked:
             tree = screenshot = None
-        elif not self._include_status_bar:
-            tree, screenshot = self._status_bar.apply(
-                tree, screenshot, screen.width, screen.height
-            )
+        else:
+            tree, screenshot = self._hide_private(tree, screenshot, screen)
         self._elements = {e.ref: e for e in self._refs.assign(self._parse(tree))}
         self._lines = {ref: e.describe() for ref, e in self._elements.items()}
         run.observation(
@@ -165,6 +164,18 @@ class Session:
             screenshot_shown=shown and screenshot is not None, withheld=self._withheld,
         )
         return screen, screenshot
+
+    def _hide_private(self, tree, screenshot, screen: ScreenState):
+        tree, screenshot = self._keyboard_filter.apply(
+            tree, screenshot, self._keyboard, screen.width, screen.height)
+        if not self._include_status_bar:
+            tree, screenshot = self._status_bar.apply(
+                tree, screenshot, screen.width, screen.height)
+        return tree, screenshot
+
+    def _describe_screen(self, screen: ScreenState) -> str:
+        text = f"App: {screen.app or 'unknown'}. Screen: {screen.width}x{screen.height}."
+        return f"{text} {KEYBOARD_OPEN}" if self._keyboard_filter.is_open else text
 
     def _describe_elements(self, tree: str | None) -> list[str]:
         if self._withheld:
@@ -186,12 +197,12 @@ class Session:
         screen, _ = self._look(run, device, started, tree, screenshot, shown=False)
         after = self._lines
         if self._withheld or tree is None:
-            return "\n".join([_describe_screen(screen), *self._describe_elements(tree)])
+            return "\n".join([self._describe_screen(screen), *self._describe_elements(tree)])
         if after == before:
             return SAME_ELEMENTS
         new = [line for ref, line in after.items() if before.get(ref) != line]
         if len(new) > len(after) // 2:
-            return "\n".join([_describe_screen(screen), *after.values()])
+            return "\n".join([self._describe_screen(screen), *after.values()])
         lines = ["New or changed elements (all others keep their refs):", *new] if new else []
         if gone := [f"[{ref}]" for ref in before if ref not in after]:
             lines.append(f"Gone: {', '.join(gone)}")
@@ -327,8 +338,8 @@ class Session:
         screen = self._screen
         if self._policy.blocked_window(tree, self._keyboard):
             tree = None
-        elif not self._include_status_bar:
-            tree, _ = self._status_bar.apply(tree, None, screen.width, screen.height)
+        else:
+            tree, _ = self._hide_private(tree, None, screen)
         run.screen_before_action(screen=vars(screen), tree=tree)
 
     def _connect(self) -> Device:
@@ -380,10 +391,6 @@ class Session:
             self._end("errored", reason=str(error))
             self._device = None
         raise ToolError(str(error)) from error
-
-
-def _describe_screen(screen: ScreenState) -> str:
-    return f"App: {screen.app or 'unknown'}. Screen: {screen.width}x{screen.height}."
 
 
 def build_server(session: Session) -> MCPServer:

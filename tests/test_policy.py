@@ -52,12 +52,12 @@ def test_other_apps_are_blocked_and_hidden(tmp_path):
     assert run["allowed_apps"] == ["com.example"]
 
 
-def test_another_app_on_top_is_hidden_but_the_keyboard_is_not(tmp_path):
+def test_another_app_on_top_is_hidden_but_a_keyboard_does_not_block(tmp_path):
     mine = window("com.example", 0, 1480, "mine")
     keyboard = SimulatedDevice(f"<h>{mine}{window('keys', 900, 1480, 'q')}</h>")
     results, _ = drive(tmp_path / "a", [("observe", {}), ("tap", {"x": 5, "y": 950})],
                        keyboard, apps=["com.example"])
-    assert "'q'" in results[0].content[0].text and not results[1].is_error
+    assert "'mine'" in results[0].content[0].text and not results[1].is_error
     popup = SimulatedDevice(f"<h>{mine}{window('com.chat', 900, 1200, 'secret')}</h>")
     results, _ = drive(tmp_path / "b", [("observe", {}), ("tap", {"x": 5, "y": 950})],
                        popup, apps=["com.example"])
